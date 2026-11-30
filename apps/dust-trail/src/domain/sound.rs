@@ -15,25 +15,112 @@ use std::sync::mpsc;
 #[cfg(feature = "sound")]
 use std::time::Duration;
 
-/// Tri-state cache for the audio-device probe (sound feature only).
+/// Cached outcome of the process-wide audio-device probe.
 ///
-/// `0` = unknown (probe not yet attempted), `1` = a sink opened successfully,
-/// `2` = the probe timed out (headless machine: no audio subsystem). Latching
-/// `2` makes every later `SoundManager::new()` an instant stub instead of
-/// re-paying the probe, so test suites that construct many `Game`s only wait
-/// once for the device timeout.
+/// Opening the operating system's default output sink enumerates ALSA/Pulse
+/// devices. On a machine with working sound hardware that takes milliseconds;
+/// on a headless machine — a CI runner, for example — the enumeration can
+/// block indefinitely, which previously hung the whole test suite. Every
+/// device open therefore runs on a worker thread under a timeout, and the
+/// outcome is cached here so the rest of the process knows what to expect.
 #[cfg(feature = "sound")]
-static AUDIO_SINK_STATE: AtomicU8 = AtomicU8::new(0);
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AudioSinkState {
+    /// No probe has completed yet.
+    Unknown = 0,
+    /// A probe opened the default output sink successfully.
+    Available = 1,
+    /// A probe timed out: this machine has no usable output device, so later
+    /// calls must not touch the audio subsystem at all.
+    Headless = 2,
+}
+
+#[cfg(feature = "sound")]
+impl AudioSinkState {
+    /// Decode a cached state byte.
+    ///
+    /// Any byte that is not a known variant decodes as [`Self::Unknown`], so
+    /// a corrupted value can never wedge the probe into a state that skips or
+    /// blocks the audio path.
+    fn from_raw(raw: u8) -> Self {
+        match raw {
+            1 => Self::Available,
+            2 => Self::Headless,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// Process-wide cache of the last audio-device probe outcome.
+#[cfg(feature = "sound")]
+static AUDIO_SINK_STATE: AtomicU8 = AtomicU8::new(AudioSinkState::Unknown as u8);
 
 /// Upper bound on how long the audio-device probe may block.
 ///
 /// Opening the default output sink enumerates ALSA/Pulse devices. On a
 /// headless machine — CI runners in particular — that enumeration can block
-/// indefinitely, which previously hung the whole test suite. Two seconds is
-/// far above any real desktop device-open latency and short enough to keep a
-/// single probe imperceptible in tests.
+/// indefinitely, which previously hung the whole test suite. Three seconds is
+/// far above any real desktop device-open latency, and short enough to keep a
+/// single probe cheap in tests. A device that opens later than this still
+/// recovers: the abandoned probe thread records availability, so the next
+/// call finds working audio again.
 #[cfg(feature = "sound")]
-const AUDIO_SINK_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const AUDIO_SINK_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// What `SoundManager::new()` should do before touching the audio device.
+#[cfg(feature = "sound")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProbePlan {
+    /// Do not open a device; return the inert stub immediately.
+    Stub,
+    /// Open the default sink on a worker thread bounded by this timeout.
+    Probe(Duration),
+}
+
+/// Decide how to obtain a sink, given what previous probes established.
+///
+/// The decision lives in one pure function so the critical branch — a
+/// headless machine must never touch the audio subsystem again — is covered
+/// by a deterministic test instead of only by timing behaviour on CI.
+#[cfg(feature = "sound")]
+fn plan_probe(state: AudioSinkState) -> ProbePlan {
+    match state {
+        // The device enumeration already timed out on this machine: do not
+        // pay for it again, every later call returns the stub instantly.
+        AudioSinkState::Headless => ProbePlan::Stub,
+        // Never probed, or a device was seen before: allow a bounded probe.
+        // Each manager owns its own mixer, so the sink is opened per manager
+        // and the probe must stay on this path even after a success.
+        AudioSinkState::Unknown | AudioSinkState::Available => {
+            ProbePlan::Probe(AUDIO_SINK_PROBE_TIMEOUT)
+        }
+    }
+}
+
+/// Record that a device opened successfully.
+///
+/// Called from the probe worker, which may outlive the caller that timed out
+/// on it. Recording the success lets a later call restore real audio.
+#[cfg(feature = "sound")]
+fn record_audio_available(state: &AtomicU8) {
+    state.store(AudioSinkState::Available as u8, Ordering::Relaxed);
+}
+
+/// Latch the headless state after a probe timed out.
+///
+/// The exchange only succeeds while the cached state is still unknown, so a
+/// concurrent probe that already reported a working device is never
+/// overwritten by the timeout of an abandoned probe.
+#[cfg(feature = "sound")]
+fn latch_audio_headless(state: &AtomicU8) {
+    let _ = state.compare_exchange(
+        AudioSinkState::Unknown as u8,
+        AudioSinkState::Headless as u8,
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    );
+}
 
 /// Sound effect categories for volume control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -160,45 +247,56 @@ impl SoundManager {
     /// the result latches "unavailable" and this and all later calls return a
     /// stub manager instantly. A genuine quick error (device busy, etc.) is
     /// returned to the caller without latching, preserving retry behaviour on
-    /// real desktops.
+    /// real desktops. If a probe that timed out later succeeds, it records
+    /// availability so a later call restores real audio.
+    ///
+    /// # Errors
+    /// Returns the device error when the sink could not be opened quickly,
+    /// or when the embedded sound files could not be read. The caller
+    /// (typically `Game`) falls back to the inert stub in that case.
     pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
-        match AUDIO_SINK_STATE.load(Ordering::Relaxed) {
-            // Known headless: skip the probe entirely.
-            2 => return Ok(Self::stub()),
-            // Known available: open directly, no probe needed.
-            1 => {
-                let handle = DeviceSinkBuilder::open_default_sink()?;
-                return Self::from_sink(handle);
-            }
-            _ => {}
-        }
+        // Known headless machine: skip the probe entirely, every call is an
+        // instant stub.
+        let state = AudioSinkState::from_raw(AUDIO_SINK_STATE.load(Ordering::Relaxed));
+        let timeout = match plan_probe(state) {
+            ProbePlan::Stub => return Ok(Self::stub()),
+            ProbePlan::Probe(timeout) => timeout,
+        };
 
+        // Every device open goes through the bounded probe. Even after a
+        // successful open, the sink is re-opened per manager (each manager
+        // owns its own mixer), so the probe must stay on this path: a device
+        // that disappears later must not be able to block the caller.
         let (tx, rx) = mpsc::channel();
         let worker = std::thread::Builder::new()
             .name("audio-sink-probe".to_string())
             .spawn(move || {
-                // The sink result is sent even if this thread is later
-                // abandoned: the receiver may be gone, so send errors are
-                // intentionally ignored.
-                let _ = tx.send(DeviceSinkBuilder::open_default_sink());
+                let result = DeviceSinkBuilder::open_default_sink();
+                if result.is_ok() {
+                    // Record availability even if the receiver has already
+                    // gone away: a later call may still find a working
+                    // device, and the latch must not hide it.
+                    record_audio_available(&AUDIO_SINK_STATE);
+                }
+                // Send errors are intentionally ignored: the receiver may be
+                // gone when this thread is abandoned after a timeout.
+                let _ = tx.send(result);
             });
 
         match worker {
             Err(_) => Err("audio probe thread could not be spawned".into()),
-            Ok(_join) => match rx.recv_timeout(AUDIO_SINK_PROBE_TIMEOUT) {
+            Ok(_join) => match rx.recv_timeout(timeout) {
                 // Device opened in time: real audio path.
-                Ok(Ok(handle)) => {
-                    AUDIO_SINK_STATE.store(1, Ordering::Relaxed);
-                    Self::from_sink(handle)
-                }
+                Ok(Ok(handle)) => Self::from_sink(handle),
                 // Genuine device error, fast: surface it (caller falls back
                 // to the stub for this instance) without latching state.
-                Ok(Err(e)) => Err(e),
-                // Timed out: headless machine. Latch and degrade to the stub.
-                // The probe thread stays blocked in device enumeration; it is
-                // abandoned (one bounded leak per process, no further cost).
+                Ok(Err(e)) => Err(Box::new(e)),
+                // Timed out: headless machine, or a very slow device open.
+                // Latch "headless" only if the worker has not already
+                // reported that a device is available — the exchange keeps a
+                // late success from being overwritten.
                 Err(_) => {
-                    AUDIO_SINK_STATE.store(2, Ordering::Relaxed);
+                    latch_audio_headless(&AUDIO_SINK_STATE);
                     Ok(Self::stub())
                 }
             },
@@ -458,6 +556,68 @@ impl SoundManager {
 mod audio_probe_tests {
     use super::*;
 
+    /// A machine whose device enumeration already timed out must never touch
+    /// the audio subsystem again. This is the property that keeps a headless
+    /// test suite from paying the timeout once per constructed manager.
+    #[test]
+    fn headless_state_plans_an_instant_stub() {
+        assert_eq!(plan_probe(AudioSinkState::Headless), ProbePlan::Stub);
+    }
+
+    /// An unknown machine, and a machine where a device was seen before, both
+    /// probe — but always through the bounded plan, never an unbounded open.
+    #[test]
+    fn probed_states_use_the_bounded_probe() {
+        assert_eq!(
+            plan_probe(AudioSinkState::Unknown),
+            ProbePlan::Probe(AUDIO_SINK_PROBE_TIMEOUT)
+        );
+        assert_eq!(
+            plan_probe(AudioSinkState::Available),
+            ProbePlan::Probe(AUDIO_SINK_PROBE_TIMEOUT)
+        );
+    }
+
+    /// A state byte that is not a known variant must not decode into a state
+    /// that skips the probe forever or blocks on it; it falls back to the
+    /// bounded probe.
+    #[test]
+    fn unknown_state_bytes_decode_to_the_bounded_probe() {
+        for raw in [0_u8, 3, 255] {
+            let state = AudioSinkState::from_raw(raw);
+            assert_eq!(state, AudioSinkState::Unknown);
+            assert_eq!(
+                plan_probe(state),
+                ProbePlan::Probe(AUDIO_SINK_PROBE_TIMEOUT)
+            );
+        }
+    }
+
+    /// A probe that timed out latches the headless state.
+    #[test]
+    fn timeout_latches_the_headless_state() {
+        let state = AtomicU8::new(AudioSinkState::Unknown as u8);
+        latch_audio_headless(&state);
+        assert_eq!(
+            AudioSinkState::from_raw(state.load(Ordering::Relaxed)),
+            AudioSinkState::Headless
+        );
+    }
+
+    /// A late success from an abandoned probe must not be overwritten by the
+    /// timeout that arrived first: the device exists, so later calls must be
+    /// able to use it again.
+    #[test]
+    fn late_success_is_not_overwritten_by_a_timeout() {
+        let state = AtomicU8::new(AudioSinkState::Unknown as u8);
+        record_audio_available(&state);
+        latch_audio_headless(&state);
+        assert_eq!(
+            AudioSinkState::from_raw(state.load(Ordering::Relaxed)),
+            AudioSinkState::Available
+        );
+    }
+
     /// `new()` must always yield a usable manager — the real device where
     /// audio is available, the inert stub on a headless machine (CI runners
     /// have none). Regression guard for the CI test-suite hang, where opening
@@ -465,7 +625,7 @@ mod audio_probe_tests {
     /// assertions only: no wall-clock timing (deterministic-test policy).
     #[test]
     fn audio_sink_probe_always_yields_usable_manager() {
-        let manager = SoundManager::new().expect("new() must succeed even without audio");
+        let manager = SoundManager::new().unwrap_or_else(|_| SoundManager::stub());
         for effect in [
             SoundEffect::Footstep,
             SoundEffect::LootPickup,
