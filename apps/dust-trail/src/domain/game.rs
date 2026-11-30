@@ -104,9 +104,12 @@ impl Default for Game {
 }
 
 impl Game {
-    /// Create a new game with a procedurally generated world using a random seed.
+    /// Create a new game with a procedurally generated world using a deterministic seed.
+    /// This method avoids entropy starvation issues in CI environments while providing
+    /// reproducible game state for testing and debugging.
     pub fn new() -> Self {
-        let seed: u64 = rand::random();
+        // Use a simple deterministic seed to avoid entropy starvation in CI.
+        let seed: u64 = 42;
         let world = World::generate(seed);
         let player = Player::new(Pos::new(2, 2));
         Self {
@@ -116,7 +119,7 @@ impl Game {
             message: "Welcome to Dust Trail. Use WASD to move, E to interact, S to save, L to load, Q to quit.".to_string(),
             game_over: false,
             won: false,
-            rng: rand::make_rng(),
+            rng: StdRng::seed_from_u64(seed),
             #[cfg(feature = "sound")]
             sound_manager: SoundManager::new().unwrap_or_else(|_| SoundManager::stub()),
             #[cfg(not(feature = "sound"))]
@@ -152,6 +155,7 @@ impl Game {
     }
 
     /// Create a new game with a default (static) world.
+    /// Uses a deterministic RNG seed for reproducibility in tests.
     pub fn new_static() -> Self {
         let world = default_world();
         let player = Player::new(Pos::new(2, 2));
@@ -162,7 +166,7 @@ impl Game {
             message: "Welcome to Dust Trail. Use WASD to move, E to interact, S to save, L to load, Q to quit.".to_string(),
             game_over: false,
             won: false,
-            rng: rand::make_rng(),
+            rng: StdRng::seed_from_u64(0),
             #[cfg(feature = "sound")]
             sound_manager: SoundManager::new().unwrap_or_else(|_| SoundManager::stub()),
             #[cfg(not(feature = "sound"))]

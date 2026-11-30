@@ -387,7 +387,7 @@ mod tests {
 
     /// One snapshot of a fresh game, labelled with `slot`.
     fn sample(slot: &str) -> SaveData {
-        let game = Game::new();
+        let game = Game::new_static();
         SaveData::with_slot(&game, slot)
     }
 
@@ -660,7 +660,7 @@ mod tests {
         let imported = store.import_legacy(&legacy, "old").expect("no file");
         assert!(!imported);
 
-        let game = Game::new();
+        let game = Game::new_static();
         let json = serde_json::to_string(&SaveData::new(&game)).expect("serialise");
         assert!(std::fs::write(&legacy, json).is_ok());
 
@@ -684,7 +684,7 @@ mod tests {
         let kept = sample("keep");
         store.save_data("keep", kept).expect("save keep");
 
-        let game = Game::new();
+        let game = Game::new_static();
         let json = serde_json::to_string(&SaveData::new(&game)).expect("serialise");
         assert!(std::fs::write(&legacy, json).is_ok());
         assert!(store.import_legacy(&legacy, "old").expect("import"));
@@ -701,7 +701,7 @@ mod tests {
         let legacy = dir.join(LEGACY_SAVE_FILE_NAME);
         let store = SaveStore::new(dir.join(SAVE_SLOTS_FILE_NAME));
 
-        let game = Game::new();
+        let game = Game::new_static();
         let json = serde_json::to_string(&SaveData::new(&game)).expect("serialise");
         assert!(std::fs::write(&legacy, json).is_ok());
 
@@ -710,7 +710,7 @@ mod tests {
         assert!(store.save_exists("old"));
 
         // A newer save in the same slot must survive a second startup import.
-        let mut newer = Game::new();
+        let mut newer = Game::new_static();
         newer.move_player(Direction::Right);
         let moved = SaveData::with_slot(&newer, "old");
         store.save_data("old", moved).expect("save old");

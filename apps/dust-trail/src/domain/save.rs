@@ -106,14 +106,14 @@ mod tests {
 
     #[test]
     fn save_data_records_the_requested_slot() {
-        let game = Game::new();
+        let game = Game::new_static();
         assert_eq!(SaveData::with_slot(&game, "camp").slot, "camp");
         assert_eq!(SaveData::new(&game).slot, "");
     }
 
     #[test]
     fn save_data_serde_roundtrip_keeps_geometry_and_slot() {
-        let mut game = Game::new();
+        let mut game = Game::new_static();
         game.move_player(Direction::Right);
         game.move_player(Direction::Down);
         let data = SaveData::with_slot(&game, "camp");
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn legacy_save_without_slot_field_still_deserialises() {
         // A v0.2.0-era document has no `slot` key at all.
-        let game = Game::new();
+        let game = Game::new_static();
         let data = SaveData::with_slot(&game, "camp");
         let mut value = serde_json::to_value(data).expect("to value");
         let object = value.as_object_mut().expect("object");
@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn snapshot_into_game_restores_state() {
-        let mut game = Game::new();
+        let mut game = Game::new_static();
         game.move_player(Direction::Left);
         let restored = SaveData::with_slot(&game, "camp").into_game();
         assert_eq!(restored.player.pos, game.player.pos);
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn v1_x_save_migrates_health_to_safe_defaults() {
         // Simulate a v1.1.0 save with zero health (pre-health fields)
-        let game = Game::new();
+        let game = Game::new_static();
         let data = SaveData::with_slot(&game, "test");
         let mut value = serde_json::to_value(data).expect("to value");
         let object = value.as_object_mut().expect("object");
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn v2_x_save_loads_without_migration_changes() {
-        let mut game = Game::new();
+        let mut game = Game::new_static();
         game.move_player(Direction::Right);
         let data = SaveData::with_slot(&game, "v2_test");
         let mut value = serde_json::to_value(data).expect("to value");
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn unknown_future_version_loads_with_serde_defaults() {
-        let game = Game::new();
+        let game = Game::new_static();
         let data = SaveData::with_slot(&game, "future_test");
         let mut value = serde_json::to_value(data).expect("to value");
         let object = value.as_object_mut().expect("object");
