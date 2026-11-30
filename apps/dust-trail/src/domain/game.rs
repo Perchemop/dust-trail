@@ -1421,7 +1421,9 @@ bounding_box: BoundingBox::default(),
             message: "Game loaded.".to_string(),
             game_over: false,
             won: false,
-            rng: rand::make_rng(),
+            // Seed the AI RNG deterministically from the save's turn count:
+            // no entropy dependency (CI-safe), reproducible per save point.
+            rng: StdRng::seed_from_u64(save.turn),
             #[cfg(feature = "sound")]
             sound_manager: SoundManager::new().unwrap_or_else(|_| SoundManager::stub()),
             #[cfg(not(feature = "sound"))]
