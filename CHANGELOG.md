@@ -12,7 +12,11 @@
 - **Minisign verification** — update-check crate verifies SHA256SUMS.txt.minisig before offering installer download
 - **Debug camera** — Ctrl+Shift+C toggle; mouse orbit (yaw/pitch), scroll zoom; 'P' toggles isometric/perspective; 'R' resets; state persisted in GUI settings
 
-## v2.0.0 — 2026-11-25 (GUI-only ASCII 3D)
+## v2.0.0 — 2026-11-30 (GUI-only ASCII 3D)
+
+### Fixed
+- **CI test-suite hang: audio-device probe blocked forever on headless runners.** v2.0.0 made `sound` part of the default feature set, so every `Game` constructor opened the default audio output sink (`rodio::DeviceSinkBuilder::open_default_sink()`); on CI runners with no audio subsystem that ALSA enumeration blocks indefinitely and hung the `check` job's test phase (runs `46370653764`, `46371764408`, `46379926584`, `46383970108`). The sink is now opened through a bounded 2-second probe on a worker thread: success drives the real device, a timeout latches "audio unavailable" process-wide and every later construction is an instant stub, and genuine quick device errors still surface to the caller. Desktop behaviour is unchanged.
+- **Entropy-dependent RNG seeded deterministically** — `Game::new()` seeds the world RNG (`42`), `Game::new_static()` seeds `0`, the serde deserialization fallback `default_rng()` seeds `0`, and `Game::from_save_data()` seeds the AI RNG from the save's turn count. Removes nondeterminism and any dependency on `getrandom` availability in test environments.
 
 ### Added
 - **Crash-report submission capability** — `crates/crash-report` now supports GitHub issue creation with user token; includes `submit_report()`, `prefill_issue_url()`, and complete payload scrubbing (`scrub_backtrace()`, `scrub_env_vars()`)

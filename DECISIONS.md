@@ -151,3 +151,9 @@ These preferences are standing instructions for every DSH session on this reposi
 | D-SKILL-008 | JuliusBrussee/poteto-mode | Apache-2.0 | Rigorous engineering workflow: understand → design → verify → review → report; 20+ playbooks (investigation, bug fix, performance, feature, refactoring, visual parity, shipping) mapped to guide §5.6 cases | 2026-11-23 |
 
 **Usage:** Auto-enabled where relevant per standing preference. Primary entry point for Case 3/4 workflows. Enforces HARD BUILD RULE — all verification via ci.sh, never local cargo. Record a DECISIONS.md entry per playbook used (mandatory rule 3).
+
+### D-008: Release v2.0.0 with Cargo version reverted from premature 2.1.0 bump
+- **Decision:** Set `apps/dust-trail/Cargo.toml` version to `2.0.0` and tag `v2.0.0` for the GUI-only release. The `2.1.0` bump in commit `886e491` was premature: it landed in the same commit as the v2.0.0 implementation and skipped 2.0.0 entirely, leaving no released 2.0.0→2.1.0 delta to justify a 2.1.0 first-2.x tag.
+- **Rationale:** The stated release objective is v2.0.0 (GUI-only ASCII 3D, TUI removed — a breaking change that IS semver-major). Save files embed `CARGO_PKG_VERSION` (save.rs:50), so the binary version must match the tag or saves are stamped with a version that does not correspond to any release — the exact mismatch class that made v1.5.1's metadata wrong. The release workflow stamps installers from the tag, so a mismatch would produce inconsistent artefacts.
+- **Reversibility:** v2.1.0 work (animations, day/night polish, signed installers, debug camera) stays in the CHANGELOG "Planned" section and continues after v2.0.0 ships; bumping to 2.1.0 for the next release is a one-line change.
+- **Date:** 2026-11-30
