@@ -94,7 +94,9 @@ fn default_sprite_cache() -> SpriteCache {
 }
 
 fn default_rng() -> StdRng {
-    rand::make_rng()
+    // Use a deterministic seed for serde deserialization fallback.
+    // This avoids entropy starvation in CI environments.
+    StdRng::seed_from_u64(0)
 }
 
 impl Default for Game {
