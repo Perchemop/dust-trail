@@ -46,9 +46,9 @@ impl TimeOfDay {
     /// Uses saturating arithmetic (NFR-209) so the counter never decrements.
     pub fn advance_turn(&mut self) {
         self.turn_count = self.turn_count.saturating_add(1);
-        // Wrap around at the day boundary.
-        // Saturating subtrop: if we'd go over, reset to 0.
-        if self.turn_count > self.turns_per_day {
+        // Wrap around at the day boundary: turn_count cycles 0..turns_per_day-1,
+        // so a full day of turns returns the clock to midnight (turn 0).
+        if self.turn_count >= self.turns_per_day {
             self.turn_count = self.turn_count.saturating_sub(self.turns_per_day);
         }
     }
@@ -216,15 +216,19 @@ mod tests {
 
     #[test]
     fn hour_cycle() {
-        let mut t = TimeOfDay::new(12, 24, 0.15); // 12 turns/hour, 24h day = 288 turns
+        // 12 turns/hour × 24 hours = 288 turns per day (consistent parameters).
+        let mut t = TimeOfDay::new(12, 288, 0.15);
         // After 12 turns → hour 1
-        t.advance_turn();
-        assert_eq!(t.hour(), 1);
-        // After 24*12 = 288 turns → hour 0 (full cycle)
-        for _ in 0..288 {
+        for _ in 0..12 {
             t.advance_turn();
         }
-        assert_eq!(t.hour(), 0);
+        assert_eq!(t.hour(), 1);
+        // A full day (288 turns) from midnight → back to hour 0
+        let mut full_day = TimeOfDay::new(12, 288, 0.15);
+        for _ in 0..288 {
+            full_day.advance_turn();
+        }
+        assert_eq!(full_day.hour(), 0);
     }
 
     #[test]
