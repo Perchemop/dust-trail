@@ -310,9 +310,9 @@ impl SoundManager {
                 // to the stub for this instance) without latching state.
                 Ok(Err(e)) => Err(Box::new(e)),
                 // Timed out: headless machine, or a very slow device open.
-                // Latch "headless" only if the worker has not already
-                // reported that a device is available — the exchange keeps a
-                // late success from being overwritten.
+                // The timeout is authoritative: latch headless unconditionally
+                // so no later construction pays for the probe again, and a
+                // late success from the abandoned worker cannot resurrect it.
                 Err(_) => {
                     latch_audio_headless(&AUDIO_SINK_STATE);
                     Ok(Self::stub())
