@@ -20,6 +20,10 @@ pub struct SaveData {
     pub player: crate::domain::player::Player,
     /// Turn counter at the moment of saving.
     pub turn: u64,
+    /// Time-of-day at the moment of saving (turns since midnight).
+    /// Optional with default 0 for v2.0.x saves that predate this field.
+    #[serde(default = "default_time_of_day")]
+    pub time_of_day: u64,
     /// Sound settings for persistence.
     #[cfg(feature = "sound")]
     #[serde(default)]
@@ -48,6 +52,7 @@ impl SaveData {
             world: game.world.clone(),
             player: game.player.clone(),
             turn: game.turn,
+            time_of_day: u64::from(game.world.time_of_day.turn_count()),
             sound_settings,
         }
     }
@@ -77,9 +82,21 @@ impl SaveData {
                 npc.health = npc.health.max(50);
             }
         }
-        // v2.x saves are current; no migration needed.
+        // v2.0.x saves lack `time_of_day`; add default (noon = turn 120).
+        if self.version.starts_with("2.")
+            && !self.version.starts_with("2.1.")
+        {
+            self.time_of_day = 120; // noon
+        }
+        // v2.1.0+ saves are current; no migration needed.
         // Unknown future versions rely on #[serde(default)] for safe defaults.
     }
+}
+
+// Default for the optional `time_of_day` field in SaveData.
+// Used when deserializing v2.0.x saves that predate this field.
+fn default_time_of_day() -> u64 {
+    0
 }
 
 #[cfg(test)]
@@ -89,14 +106,14 @@ mod tests {
 
     #[test]
     fn save_data_records_the_requested_slot() {
-        let game = Game::new();
+        let game = Game::new_static();
         assert_eq!(SaveData::with_slot(&game, "camp").slot, "camp");
         assert_eq!(SaveData::new(&game).slot, "");
     }
 
     #[test]
     fn save_data_serde_roundtrip_keeps_geometry_and_slot() {
-        let mut game = Game::new();
+        let mut game = Game::new_static();
         game.move_player(Direction::Right);
         game.move_player(Direction::Down);
         let data = SaveData::with_slot(&game, "camp");
@@ -113,7 +130,7 @@ mod tests {
     #[test]
     fn legacy_save_without_slot_field_still_deserialises() {
         // A v0.2.0-era document has no `slot` key at all.
-        let game = Game::new();
+        let game = Game::new_static();
         let data = SaveData::with_slot(&game, "camp");
         let mut value = serde_json::to_value(data).expect("to value");
         let object = value.as_object_mut().expect("object");
@@ -126,7 +143,7 @@ mod tests {
 
     #[test]
     fn snapshot_into_game_restores_state() {
-        let mut game = Game::new();
+        let mut game = Game::new_static();
         game.move_player(Direction::Left);
         let restored = SaveData::with_slot(&game, "camp").into_game();
         assert_eq!(restored.player.pos, game.player.pos);
@@ -137,7 +154,7 @@ mod tests {
     #[test]
     fn v1_x_save_migrates_health_to_safe_defaults() {
         // Simulate a v1.1.0 save with zero health (pre-health fields)
-        let game = Game::new();
+        let game = Game::new_static();
         let data = SaveData::with_slot(&game, "test");
         let mut value = serde_json::to_value(data).expect("to value");
         let object = value.as_object_mut().expect("object");
@@ -169,7 +186,7 @@ mod tests {
 
     #[test]
     fn v2_x_save_loads_without_migration_changes() {
-        let mut game = Game::new();
+        let mut game = Game::new_static();
         game.move_player(Direction::Right);
         let data = SaveData::with_slot(&game, "v2_test");
         let mut value = serde_json::to_value(data).expect("to value");
@@ -188,7 +205,7 @@ mod tests {
 
     #[test]
     fn unknown_future_version_loads_with_serde_defaults() {
-        let game = Game::new();
+        let game = Game::new_static();
         let data = SaveData::with_slot(&game, "future_test");
         let mut value = serde_json::to_value(data).expect("to value");
         let object = value.as_object_mut().expect("object");
@@ -203,5 +220,28 @@ mod tests {
         for npc in &restored.world.npcs {
             assert_eq!(npc.health, 50);
         }
+    }
+
+    /// A save file written before the world clock existed must still load.
+    /// `World.time_of_day` has no `#[serde(default)]` in the schema, so
+    /// deserialising such a save currently fails outright with
+    /// "missing field `time_of_day`".
+    #[test]
+    fn save_without_time_of_day_still_loads() {
+        let game = Game::new_static();
+        let data = SaveData::with_slot(&game, "camp");
+        let mut value = serde_json::to_value(&data).expect("to value");
+        let object = value.as_object_mut().expect("object");
+        // Remove the "time_of_day" key from the "world" object
+        // to simulate a pre-clock save.
+        if let Some(world_obj) = object.get_mut("world").and_then(|v| v.as_object_mut()) {
+            world_obj.remove("time_of_day");
+        }
+        // Serialise back and deserialise
+        let json = serde_json::to_string(&value).expect("serialise");
+        let loaded: SaveData = serde_json::from_str(&json).expect("deserialise pre-clock save");
+        // Deserialisation must succeed (the migration rule for pre-clock saves
+        // is "start at noon" — turn 120).
+        assert_eq!(loaded.world.time_of_day.turn_count(), 120);
     }
 }

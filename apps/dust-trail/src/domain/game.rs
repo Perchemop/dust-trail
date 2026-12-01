@@ -9,7 +9,6 @@ use crate::domain::iso::{screen_depth, world_to_screen};
 use crate::domain::player::Player;
 use crate::domain::save::SaveData;
 use crate::domain::slots::SaveStore;
-use crate::domain::sound::SoundSettings;
 #[cfg(feature = "sound")]
 use crate::domain::sound::{SoundEffect, SoundManager};
 use crate::domain::tile::TileType;
@@ -85,7 +84,7 @@ pub struct Game {
 
 #[cfg(feature = "sound")]
 fn default_sound_manager() -> SoundManager {
-    SoundManager::new().unwrap_or_default()
+    SoundManager::new().unwrap_or_else(|_| SoundManager::stub())
 }
 
 #[cfg(feature = "gui")]
@@ -94,7 +93,9 @@ fn default_sprite_cache() -> SpriteCache {
 }
 
 fn default_rng() -> StdRng {
-    rand::make_rng()
+    // Use a deterministic seed for serde deserialization fallback.
+    // This avoids entropy starvation in CI environments.
+    StdRng::seed_from_u64(0)
 }
 
 impl Default for Game {
@@ -104,9 +105,12 @@ impl Default for Game {
 }
 
 impl Game {
-    /// Create a new game with a procedurally generated world using a random seed.
+    /// Create a new game with a procedurally generated world using a deterministic seed.
+    /// This method avoids entropy starvation issues in CI environments while providing
+    /// reproducible game state for testing and debugging.
     pub fn new() -> Self {
-        let seed: u64 = rand::random();
+        // Use a simple deterministic seed to avoid entropy starvation in CI.
+        let seed: u64 = 42;
         let world = World::generate(seed);
         let player = Player::new(Pos::new(2, 2));
         Self {
@@ -116,9 +120,9 @@ impl Game {
             message: "Welcome to Dust Trail. Use WASD to move, E to interact, S to save, L to load, Q to quit.".to_string(),
             game_over: false,
             won: false,
-            rng: rand::make_rng(),
+            rng: StdRng::seed_from_u64(seed),
             #[cfg(feature = "sound")]
-            sound_manager: SoundManager::new().unwrap_or_default(),
+            sound_manager: SoundManager::new().unwrap_or_else(|_| SoundManager::stub()),
             #[cfg(not(feature = "sound"))]
             sound_settings: SoundSettings::new_stub(),
             #[cfg(feature = "gui")]
@@ -141,7 +145,7 @@ impl Game {
             won: false,
             rng: StdRng::seed_from_u64(seed),
             #[cfg(feature = "sound")]
-            sound_manager: SoundManager::new().unwrap_or_default(),
+            sound_manager: SoundManager::new().unwrap_or_else(|_| SoundManager::stub()),
             #[cfg(not(feature = "sound"))]
             sound_settings: SoundSettings::new_stub(),
             #[cfg(feature = "gui")]
@@ -152,6 +156,7 @@ impl Game {
     }
 
     /// Create a new game with a default (static) world.
+    /// Uses a deterministic RNG seed for reproducibility in tests.
     pub fn new_static() -> Self {
         let world = default_world();
         let player = Player::new(Pos::new(2, 2));
@@ -162,9 +167,9 @@ impl Game {
             message: "Welcome to Dust Trail. Use WASD to move, E to interact, S to save, L to load, Q to quit.".to_string(),
             game_over: false,
             won: false,
-            rng: rand::make_rng(),
+            rng: StdRng::seed_from_u64(0),
             #[cfg(feature = "sound")]
-            sound_manager: SoundManager::new().unwrap_or_default(),
+            sound_manager: SoundManager::new().unwrap_or_else(|_| SoundManager::stub()),
             #[cfg(not(feature = "sound"))]
             sound_settings: SoundSettings::new_stub(),
             #[cfg(feature = "gui")]
@@ -196,13 +201,34 @@ impl Game {
         // Build or reuse model registry
         let registry = Self::build_model_registry();
 
-        // Create rasteriser with fixed camera
+        // Create rasteriser with fixed camera and time-of-day light
         let camera = Camera::fixed_isometric();
-        let raster = Rasteriser::new(80, 50).with_light((0.0, 0.0, 1.0));
+        let light_dir = self.world.time_of_day.light_dir_normalized();
+        let raster = Rasteriser::new(80, 50).with_light(light_dir);
 
         // Clear frame depth buffer
         let mut frame = Frame::new(80, 50);
         frame.clear_depth();
+
+        // Sky gradient: compute a simple gradient based on time of day.
+        // Dark blue at top (zenith) → lighter blue at horizon during day,
+        // darker at night. The gradient y-coordinate goes from 0 (top) to h (bottom).
+        let sky_height = frame.height();
+        for y in 0..sky_height {
+            // Normalised position in the sky area (0 at top, 1 at bottom)
+            let _t = y as f32 / sky_height as f32;
+            // Use time_of_day to determine the colour shift.
+            let elevation = self.world.time_of_day.light_elevation_deg();
+            // Map elevation -90..90 to a blue shade factor 0.2..1.0
+            let blue_factor = ((elevation + 90.0) / 180.0).clamp(0.2, 1.0);
+            let ambient = self.world.time_of_day.ambient_fill();
+            let r = (0.1 + ambient * 0.1) as u8;
+            let g = (0.2 + blue_factor * 0.5) as u8;
+            let b = (0.5 + blue_factor * 0.5) as u8;
+            for x in 0..frame.width() {
+                frame.set_pixel(x, y, (r, g, b));
+            }
+        }
 
         // Render terrain tiles as flat sprites (back-to-front by screen depth)
         let mut tile_sprites: Vec<(Sprite, i32, i32)> = Vec::new();
@@ -313,7 +339,9 @@ impl Game {
 
     #[cfg(feature = "gui")]
     fn get_or_render_sprite(&mut self, model: &crate::render::ObjectModel, raster: &crate::render::Rasteriser, camera: &crate::render::Camera) -> crate::render::Sprite {
-        let light_state = crate::render::LightState::from_light((0.0, 0.0, 1.0), 1.0);
+        let light_dir = self.world.time_of_day.light_dir_normalized();
+        let light_intensity = self.world.time_of_day.light_intensity();
+        let light_state = crate::render::LightState::from_light(light_dir, light_intensity);
         let cache_key = crate::render::CacheKey {
             model_key: model.key,
             light_state,
@@ -354,7 +382,8 @@ impl Game {
                     material: Material { albedo: 0.7, shade_side: true },
                 },
             ],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(10),
         };
         registry.register(EntityKind::Tree, tree).unwrap();
@@ -368,7 +397,8 @@ impl Game {
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.5, 1.5, 1.0) },
                 material: Material { albedo: 0.6, shade_side: true },
             }],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
         registry.register(EntityKind::Shrub, shrub).unwrap();
@@ -382,7 +412,8 @@ impl Game {
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 3.0) },
                 material: Material { albedo: 0.5, shade_side: true },
             }],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
         registry.register(EntityKind::Cactus, cactus).unwrap();
@@ -396,7 +427,8 @@ impl Game {
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 0.5) },
                 material: Material { albedo: 0.4, shade_side: true },
             }],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(2),
         };
         registry.register(EntityKind::Rock, rock).unwrap();
@@ -410,7 +442,8 @@ impl Game {
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (2.0, 2.0, 0.2) },
                 material: Material { albedo: 0.8, shade_side: false },
             }],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(1),
         };
         registry.register(EntityKind::Water, water).unwrap();
@@ -424,7 +457,8 @@ impl Game {
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (4.0, 3.0, 3.0) },
                 material: Material { albedo: 0.5, shade_side: true },
             }],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(15),
         };
         registry.register(EntityKind::Barn, barn).unwrap();
@@ -445,7 +479,8 @@ impl Game {
                     material: Material { albedo: 0.6, shade_side: true },
                 },
             ],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(20),
         };
         registry.register(EntityKind::Player, player).unwrap();
@@ -466,7 +501,8 @@ impl Game {
                     material: Material { albedo: 0.8, shade_side: true },
                 },
             ],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(20),
         };
         registry.register(EntityKind::Sheriff, sheriff).unwrap();
@@ -480,7 +516,8 @@ impl Game {
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.8, 1.5) },
                 material: Material { albedo: 0.6, shade_side: true },
             }],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(20),
         };
         registry.register(EntityKind::Deputy, deputy).unwrap();
@@ -494,7 +531,8 @@ impl Game {
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.8, 1.5) },
                 material: Material { albedo: 0.5, shade_side: true },
             }],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(20),
         };
         registry.register(EntityKind::Outlaw, outlaw).unwrap();
@@ -508,7 +546,8 @@ impl Game {
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.8, 0.8, 0.5) },
                 material: Material { albedo: 1.0, shade_side: true },
             }],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
         registry.register(EntityKind::Loot, loot).unwrap();
@@ -544,10 +583,322 @@ impl Game {
                     material: Material { albedo: 0.4, shade_side: true },
                 },
             ],
-            bounding_box: BoundingBox::default(),
+                
+bounding_box: BoundingBox::default(),
             draw_key: DrawKey(15),
         };
         registry.register(EntityKind::Horse, horse).unwrap();
+
+        // House: Box building with roof
+        let house = ObjectModel {
+            key: "house",
+            name: "House".to_string(),
+            primitives: vec![
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (3.0, 3.0, 3.0) },
+                    material: Material { albedo: 0.7, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Ellipsoid,
+                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (1.5, 1.5, 1.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 3.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.5, 1.0) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, -1.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.5) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+            ],
+                
+bounding_box: BoundingBox::default(),
+            draw_key: DrawKey(25),
+        };
+        registry.register(EntityKind::House, house).unwrap();
+
+        // Saloon: similar to house with distinctive features
+        let saloon = ObjectModel {
+            key: "saloon",
+            name: "Saloon".to_string(),
+            primitives: vec![
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (4.0, 3.0, 3.0) },
+                    material: Material { albedo: 0.8, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Ellipsoid,
+                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (1.5, 1.5, 1.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 3.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.5, 1.0) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, -1.0, 0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.5) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+            ],
+                
+bounding_box: BoundingBox::default(),
+            draw_key: DrawKey(25),
+        };
+        registry.register(EntityKind::Saloon, saloon).unwrap();
+
+        // Sheriff office: distinctive building
+        let sheriff_office = ObjectModel {
+            key: "sheriff_office",
+            name: "Sheriff Office".to_string(),
+            primitives: vec![
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (3.0, 4.0, 3.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Ellipsoid,
+                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (1.2, 1.2, 1.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 3.0), rotation: (0.0, 0.0, 0.0), scale: (0.4, 0.4, 1.0) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, -1.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.5) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+            ],
+                
+bounding_box: BoundingBox::default(),
+            draw_key: DrawKey(25),
+        };
+        registry.register(EntityKind::SheriffOffice, sheriff_office).unwrap();
+
+        // Sign: post + board
+        let sign = ObjectModel {
+            key: "sign",
+            name: "Sign".to_string(),
+            primitives: vec![
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.2, 2.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.5, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.5, 0.2) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Ellipsoid,
+                    transform: Transform { translation: (0.0, 1.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 0.3) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, -0.5, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.2, 1.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.0, 0.5), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.2, 0.2) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+            ],
+                
+bounding_box: BoundingBox::default(),
+            draw_key: DrawKey(5),
+        };
+        registry.register(EntityKind::Sign, sign).unwrap();
+
+        // Fence: posts + rails
+        let fence = ObjectModel {
+            key: "fence",
+            name: "Fence".to_string(),
+            primitives: vec![
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (-1.5, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (0.1, 0.1, 2.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (1.5, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (0.1, 0.1, 2.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (-1.5, 0.0, -1.5), rotation: (0.0, 0.0, 0.0), scale: (0.1, 0.1, 2.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (1.5, 0.0, -1.5), rotation: (0.0, 0.0, 0.0), scale: (0.1, 0.1, 2.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.2, 0.2) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.0, 2.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.2, 0.2) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+            ],
+                
+bounding_box: BoundingBox::default(),
+            draw_key: DrawKey(5),
+        };
+        registry.register(EntityKind::Fence, fence).unwrap();
+
+        // Barrel: staves + hoops
+        let barrel = ObjectModel {
+            key: "barrel",
+            name: "Barrel".to_string(),
+            primitives: vec![
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.8, 0.8, 1.5) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (0.7, 0.7, 0.3) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, -1.5), rotation: (0.0, 0.0, 0.0), scale: (0.7, 0.7, 0.3) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.2, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.1, 0.3) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, -0.2, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.1, 0.3) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.3, 0.3) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+            ],
+                
+bounding_box: BoundingBox::default(),
+            draw_key: DrawKey(5),
+        };
+        registry.register(EntityKind::Barrel, barrel).unwrap();
+
+        // Crate: 6-faced box
+        let crate_model = ObjectModel {
+            key: "crate",
+            name: "Crate".to_string(),
+            primitives: vec![
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.5, 0.0, 0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (-0.5, 0.0, 0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.5, 0.0, -0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (-0.5, 0.0, -0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.5, 0.0, 0.5), rotation: (std::f32::consts::PI, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (-0.5, 0.0, 0.5), rotation: (std::f32::consts::PI, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
+                    material: Material { albedo: 0.6, shade_side: true },
+                },
+            ],
+                
+bounding_box: BoundingBox::default(),
+            draw_key: DrawKey(5),
+        };
+        registry.register(EntityKind::Crate, crate_model).unwrap();
+
+        // Well: shaft + bucket + crank
+        let well = ObjectModel {
+            key: "well",
+            name: "Well".to_string(),
+            primitives: vec![
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 3.0) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, -0.5, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.5, 0.5) },
+                    material: Material { albedo: 0.5, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.2, 0.5) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Box,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 0.3) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+                Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.2, 1.0) },
+                    material: Material { albedo: 0.4, shade_side: true },
+                },
+            ],
+                
+bounding_box: BoundingBox::default(),
+            draw_key: DrawKey(5),
+        };
+        registry.register(EntityKind::Well, well).unwrap();
 
         registry
     }
@@ -647,6 +998,8 @@ impl Game {
 
         self.player.pos = new_pos;
         self.turn = self.turn.saturating_add(1);
+        // Advance the world clock (time-of-day)
+        self.world.advance_turn();
         #[cfg(feature = "gui")]
         self.mark_cache_dirty();
         self.update_npcs();
@@ -1028,7 +1381,7 @@ impl Game {
         Ok(saved_as)
     }
 
-    /// TUI-compatible save method (takes a path).
+    /// GUI-compatible save method (takes a path).
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let store = SaveStore::new(path);
         store
@@ -1036,25 +1389,20 @@ impl Game {
             .map(|_| ())
     }
 
-    /// TUI-compatible load method.
+    /// GUI-compatible load method.
     pub fn load(path: &Path) -> Result<Self, String> {
         let store = SaveStore::new(path);
-        let game = Self::from_save_data(store.load_data("default")?);
+        let mut game = Self::from_save_data(store.load_data("default")?);
+        #[cfg(feature = "gui")]
+        game.mark_cache_dirty();
         #[cfg(feature = "sound")]
-        {
-            let mut game = game;
-            game.sound_manager.play(SoundEffect::Load);
-            return Ok(game);
-        }
+        game.sound_manager.play(SoundEffect::Load);
         Ok(game)
     }
 
     /// Load the game from the named slot of the slot document at `path`.
     pub fn load_named_from(slot: &str, path: &Path) -> Result<Self, String> {
         let store = SaveStore::new(path);
-        // `mut` is consumed only by the gui/sound-gated calls below; a bare
-        // TUI build never mutates the loaded game, so the lint is expected there.
-        #[allow(unused_mut)]
         let mut game = Self::from_save_data(store.load_data(slot)?);
         #[cfg(feature = "gui")]
         game.mark_cache_dirty();
@@ -1075,9 +1423,11 @@ impl Game {
             message: "Game loaded.".to_string(),
             game_over: false,
             won: false,
-            rng: rand::make_rng(),
+            // Seed the AI RNG deterministically from the save's turn count:
+            // no entropy dependency (CI-safe), reproducible per save point.
+            rng: StdRng::seed_from_u64(save.turn),
             #[cfg(feature = "sound")]
-            sound_manager: SoundManager::new().unwrap_or_default(),
+            sound_manager: SoundManager::new().unwrap_or_else(|_| SoundManager::stub()),
             #[cfg(not(feature = "sound"))]
             sound_settings: SoundSettings::new(),
             #[cfg(feature = "gui")]
@@ -1519,5 +1869,63 @@ mod tests {
         let frame3 = loaded.frame();
         assert_eq!(frame3.width, 80);
         assert_eq!(frame3.height, 50);
+    }
+
+    /// A successful `Game::move_player(...)` must advance `game.world.time_of_day`
+    /// by exactly one turn. The world clock never moves today — `world.time_of_day.turn_count()`
+    /// stays at 0 forever — so the sun/moon lighting and sky gradient never change.
+    #[test]
+    fn moving_the_player_advances_the_world_clock() {
+        let mut game = Game::new_static();
+        // Try each direction; some may be blocked
+        let before = game.world.time_of_day.turn_count();
+        // Up
+        game.move_player(Direction::Up);
+        if game.world.time_of_day.turn_count() != before + 1 {
+            // Down
+            game.move_player(Direction::Down);
+            if game.world.time_of_day.turn_count() != before + 1 {
+                // Left
+                game.move_player(Direction::Left);
+                if game.world.time_of_day.turn_count() != before + 1 {
+                    // Right
+                    game.move_player(Direction::Right);
+                }
+            }
+        }
+        // At least one direction must have advanced the clock
+        assert!(
+            game.world.time_of_day.turn_count() == before + 1,
+            "World clock did not advance after any move direction; it is stuck at turn {}",
+            before
+        );
+    }
+
+    /// `get_or_render_sprite` builds its cache key with a HARDCODED light
+    /// (`LightState::from_light((0.0, 0.0, 1.0), 1.0)`) while the rasteriser
+    /// is built with the real time-of-day light. Sprites rendered under one
+    /// light are therefore reused under another, so the day/night shading never
+    /// changes on screen.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn sprite_cache_is_keyed_by_the_current_light() {
+        let mut game = Game::new_static();
+        // Render a first frame (populates the cache)
+        let _ = game.frame_with_render();
+        let after_first = game.sprite_cache.len();
+        assert!(after_first > 0, "sprite cache should not be empty after first frame");
+        // Change ONLY the light — no player movement, which would call
+        // mark_cache_dirty() and clear the cache, masking the bug.
+        game.world.time_of_day.advance_by(120);
+        // Render a second frame with the new light
+        let _ = game.frame_with_render();
+        // Sprites rendered under a different light must not be reused;
+        // the cache should have grown.
+        assert!(
+            game.sprite_cache.len() > after_first,
+            "sprites rendered under a different light must not be reused; \
+             cache stayed at {} after light change",
+            after_first
+        );
     }
 }

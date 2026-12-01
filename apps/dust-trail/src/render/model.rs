@@ -51,6 +51,14 @@ pub enum EntityKind {
     Outlaw,
     Loot,
     Horse,
+    House,
+    Saloon,
+    SheriffOffice,
+    Sign,
+    Fence,
+    Barrel,
+    Crate,
+    Well,
 }
 
 impl EntityKind {
@@ -69,6 +77,14 @@ impl EntityKind {
             EntityKind::Outlaw,
             EntityKind::Loot,
             EntityKind::Horse,
+            EntityKind::House,
+            EntityKind::Saloon,
+            EntityKind::SheriffOffice,
+            EntityKind::Sign,
+            EntityKind::Fence,
+            EntityKind::Barrel,
+            EntityKind::Crate,
+            EntityKind::Well,
         ]
     }
 }
@@ -109,7 +125,7 @@ impl ModelRegistry {
             return Err(format!("Model already registered for {:?}", kind));
         }
         let key = model.key;
-        self.definitions.insert(key, model);
+        self.definitions.insert(key, model.clone());
         self.models.insert(kind, key);
         Ok(())
     }

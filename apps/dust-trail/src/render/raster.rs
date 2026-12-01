@@ -7,6 +7,14 @@ use crate::render::sprite::Sprite;
 use crate::render::glyph::luminance_to_glyph;
 use crate::domain::color::Rgb;
 
+/// Per-primitive rasterisation scratch buffers (grouped to satisfy `too_many_arguments`).
+struct RasterBuffers<'a> {
+    z_buffer: &'a mut [Vec<f32>],
+    char_buffer: &'a mut [Vec<char>],
+    fg_buffer: &'a mut [Vec<Rgb>],
+    bg_buffer: &'a mut [Vec<Rgb>],
+}
+
 /// Software rasteriser for 3D primitive models.
 #[derive(Clone, Debug)]
 pub struct Rasteriser {
@@ -53,9 +61,25 @@ impl Rasteriser {
         let mut fg_buffer = vec![vec![Rgb { r: 255, g: 255, b: 255 }; w]; h];
         let mut bg_buffer = vec![vec![Rgb { r: 0, g: 0, b: 0 }; w]; h];
 
+        // Build per-primitive transforms.
+        let transforms: Vec<Transform> = model.primitives
+            .iter()
+            .map(|primitive| primitive.transform)
+            .collect();
+
         // Rasterise each primitive
-        for primitive in &model.primitives {
-            self.rasterise_primitive(primitive, camera, &mut z_buffer, &mut char_buffer, &mut fg_buffer, &mut bg_buffer);
+        for (i, primitive) in model.primitives.iter().enumerate() {
+            self.rasterise_primitive(
+                primitive,
+                camera,
+                &transforms[i],
+                RasterBuffers {
+                    z_buffer: &mut z_buffer,
+                    char_buffer: &mut char_buffer,
+                    fg_buffer: &mut fg_buffer,
+                    bg_buffer: &mut bg_buffer,
+                },
+            );
         }
 
         // Convert buffers to Sprite
@@ -86,13 +110,11 @@ impl Rasteriser {
         &self,
         primitive: &Primitive,
         camera: &Camera,
-        z_buffer: &mut [Vec<f32>],
-        char_buffer: &mut [Vec<char>],
-        fg_buffer: &mut [Vec<Rgb>],
-        bg_buffer: &mut [Vec<Rgb>],
+        transform: &Transform,
+        buffers: RasterBuffers<'_>,
     ) {
         // For each primitive kind, generate vertices and project to screen
-        let vertices = self.generate_primitive_vertices(primitive);
+        let vertices = self.generate_primitive_vertices(primitive, transform);
         
         // Project all vertices
         let mut screen_verts = Vec::with_capacity(vertices.len());
@@ -104,11 +126,11 @@ impl Rasteriser {
         // Simple fill: project primitive bounds and fill rectangle
         // In a full implementation, this would be proper triangle rasterisation
         // For v2.0.0, we use a simplified footprint approach
-        self.fill_primitive_footprint(&screen_verts, primitive, z_buffer, char_buffer, fg_buffer, bg_buffer);
+        self.fill_primitive_footprint(&screen_verts, primitive, buffers.z_buffer, buffers.char_buffer, buffers.fg_buffer, buffers.bg_buffer);
     }
 
-    fn generate_primitive_vertices(&self, primitive: &Primitive) -> Vec<(i32, i32, i32)> {
-        let Transform { translation, rotation, scale } = primitive.transform;
+    fn generate_primitive_vertices(&self, primitive: &Primitive, transform: &Transform) -> Vec<(i32, i32, i32)> {
+        let Transform { translation, rotation, scale } = *transform;
         let (tx, ty, tz) = translation;
         let _rotation = rotation;
         let (sx, sy, sz) = scale;
