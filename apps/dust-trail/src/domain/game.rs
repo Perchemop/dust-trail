@@ -352,7 +352,7 @@ impl Game {
         }
 
         // Cache miss: render and store
-        let sprite = raster.render(model, camera, None);
+        let sprite = raster.render(model, camera);
         self.sprite_cache.insert(cache_key, sprite.clone());
         sprite
     }
