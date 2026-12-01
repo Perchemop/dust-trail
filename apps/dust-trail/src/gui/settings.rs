@@ -278,4 +278,3 @@ pub fn draw_settings_panel(
     }
     changed
 }
-
