@@ -3,7 +3,6 @@
 use crate::render::camera::Camera;
 use crate::render::model::ObjectModel;
 use crate::render::primitive::{Primitive, PrimitiveKind, Transform};
-use crate::render::animation::AnimFrame;
 use crate::render::sprite::Sprite;
 use crate::render::glyph::luminance_to_glyph;
 use crate::domain::color::Rgb;
@@ -42,8 +41,7 @@ impl Rasteriser {
     /// Rasterise one model into a Sprite. Projects primitives, fills, writes z-buffer,
     /// applies Lambertian shading, converts luminance to glyph. Never panics on
     /// degenerate input; returns placeholder/empty sprite for empty/degenerate models.
-    /// If `anim_frame` is provided, per-primitive animation deltas are applied.
-    pub fn render(&self, model: &ObjectModel, camera: &Camera, anim_frame: Option<&AnimFrame>) -> Sprite {
+    pub fn render(&self, model: &ObjectModel, camera: &Camera) -> Sprite {
         // Empty model → empty sprite
         if model.primitives.is_empty() {
             return Sprite::empty(model.key);
@@ -63,35 +61,10 @@ impl Rasteriser {
         let mut fg_buffer = vec![vec![Rgb { r: 255, g: 255, b: 255 }; w]; h];
         let mut bg_buffer = vec![vec![Rgb { r: 0, g: 0, b: 0 }; w]; h];
 
-        // Build per-primitive transforms, applying animation deltas if present.
+        // Build per-primitive transforms.
         let transforms: Vec<Transform> = model.primitives
             .iter()
-            .map(|primitive| {
-                if let Some(anim_frame) = anim_frame {
-                    // Apply the animation frame's primitive delta to the base transform.
-                    // The animation controller has already computed the delta; we add it here.
-                    let delta = &anim_frame.transform_delta;
-                    Transform {
-                        translation: (
-                            primitive.transform.translation.0 + delta.translation.0,
-                            primitive.transform.translation.1 + delta.translation.1,
-                            primitive.transform.translation.2 + delta.translation.2,
-                        ),
-                        rotation: (
-                            primitive.transform.rotation.0 + delta.rotation.0,
-                            primitive.transform.rotation.1 + delta.rotation.1,
-                            primitive.transform.rotation.2 + delta.rotation.2,
-                        ),
-                        scale: (
-                            primitive.transform.scale.0 * delta.scale.0,
-                            primitive.transform.scale.1 * delta.scale.1,
-                            primitive.transform.scale.2 * delta.scale.2,
-                        ),
-                    }
-                } else {
-                    primitive.transform
-                }
-            })
+            .map(|primitive| primitive.transform)
             .collect();
 
         // Rasterise each primitive
@@ -350,7 +323,6 @@ mod tests {
                     material: Material { albedo: 0.8, shade_side: true },
                 },
             ],
-            animations: HashMap::new(),
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(10),
         }
@@ -379,7 +351,6 @@ mod tests {
             key: "empty",
             name: "Empty".to_string(),
             primitives: vec![],
-            animations: HashMap::new(),
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
         };
@@ -435,7 +406,6 @@ mod tests {
                     material: Material { albedo: 1.0, shade_side: true },
                 },
             ],
-            animations: HashMap::new(),
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
         };

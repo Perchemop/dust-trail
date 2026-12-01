@@ -1,6 +1,5 @@
 //! ObjectModel and ModelRegistry: maps game entity kinds to 3D models.
 
-use crate::render::animation::{Animation, AnimKey};
 use crate::render::primitive::{Primitive, Transform};
 use std::collections::HashMap;
 
@@ -35,8 +34,6 @@ pub struct ObjectModel {
     pub primitives: Vec<Primitive>,
     pub bounding_box: BoundingBox,
     pub draw_key: DrawKey,
-    /// Per-entity animation state, keyed by `AnimKey`. Empty map means no animation.
-    pub animations: std::collections::HashMap<AnimKey, Animation>,
 }
 
 /// Game entity kinds that need models.
@@ -112,7 +109,6 @@ impl ModelRegistry {
             key: "placeholder",
             name: "Placeholder".to_string(),
             primitives: Vec::new(),
-            animations: HashMap::new(),
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
         };
@@ -157,19 +153,6 @@ impl ModelRegistry {
         self.models.contains_key(&kind)
     }
 
-    /// Return base primitives with the controller's current animation state
-    /// applied. A controller with no animation (or a static frame) returns
-    /// the base transform unchanged.
-    pub fn animated_primitives(
-        &self,
-        controller: &crate::render::animation::AnimationController,
-    ) -> Vec<crate::render::primitive::Primitive> {
-        // Evaluate the controller's animation state against this model's
-        // base transform. v2.1.0 will key per-model animation definitions;
-        // v2.0.0 ships the static registry.
-        controller.get_primitive_transforms(&self.bounding_box_to_transform())
-    }
-
     /// Convert the bounding box to a default transform position.
     fn bounding_box_to_transform(&self) -> crate::render::primitive::Transform {
         // Use the placeholder's bounding box as a simple transform position.
@@ -206,7 +189,6 @@ mod tests {
             key: "test_model",
             name: "Test".to_string(),
             primitives: vec![],
-            animations: HashMap::new(),
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
         };
@@ -225,7 +207,6 @@ mod tests {
             key: "tree_oak",
             name: "Oak Tree".to_string(),
             primitives: vec![],
-            animations: HashMap::new(),
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(10),
         };

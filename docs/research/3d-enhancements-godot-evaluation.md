@@ -1,4 +1,23 @@
-# Feature: 3D Enhancements (Godot Capability Evaluation)
+# 3D Enhancements — Godot Capability Evaluation (draft, not approved)
+
+> **Status: DRAFT EVALUATION — NOT APPROVED, NOT IN SCOPE.**
+>
+> This note records a request to explore 3D capabilities (terrain, physics, VFX,
+> navigation). It is **not** an approved specification, **not** a task list, and
+> **not** part of the v2.0.0 or v2.1.0 roadmap.
+>
+> - No implementation is authorised from this document.
+> - The Rust-native crates named below are **unverified candidates** to be
+>   evaluated, not decisions. None of them has been adopted; none is recorded
+>   in `ATTRIBUTION.md` or `docs/resource-catalog.md`.
+> - Before any dependent implementation, a human must approve a research note
+>   (guide §2.3 and §8.4). The unchecked boxes in "Evaluation Checklist" are
+>   evaluation questions, not approved work items.
+>
+> **Why it lives here rather than in `docs/specs/`:** `docs/specs/` holds
+> approved feature specifications. This document was written as a
+> capability evaluation and was never approved, so keeping it there would
+> present unapproved scope as agreed scope.
 
 ## Overview
 

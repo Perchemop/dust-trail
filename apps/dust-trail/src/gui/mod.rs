@@ -6,8 +6,6 @@
 pub mod release_notes;
 pub mod save_dialog;
 pub mod settings;
-pub mod camera; // T-210
-pub mod viewport; // T-211
 
 use crate::domain::cell::Cell;
 use crate::domain::game::{Direction, Game, Interaction};
@@ -22,8 +20,6 @@ pub struct Gui {
     load_dialog: save_dialog::LoadDialog,
     show_release_notes: bool,
     settings_state: settings::SettingsPanelState,
-    #[allow(dead_code)]
-    viewport: viewport::Viewport,
 }
 
 impl Gui {
@@ -37,7 +33,6 @@ impl Gui {
             load_dialog: save_dialog::LoadDialog::default(),
             show_release_notes: false,
             settings_state,
-            viewport: viewport::Viewport::default(),
         }
     }
 
@@ -98,6 +93,12 @@ impl Gui {
                     ));
                     ui.separator();
                 }
+                // Time of day: sun/moon glyph + 24-hour clock.
+                let time = &self.game.world.time_of_day;
+                let glyph = time.sun_moon_glyph();
+                let hour = time.hour();
+                ui.label(format!("{glyph} {hour:02}:00"));
+                ui.separator();
                 ui.label(format!(
                     "Turn: {}  Score: {}  {}",
                     self.game.turn,

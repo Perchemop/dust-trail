@@ -9,7 +9,6 @@ use crate::domain::iso::{screen_depth, world_to_screen};
 use crate::domain::player::Player;
 use crate::domain::save::SaveData;
 use crate::domain::slots::SaveStore;
-use std::collections::HashMap;
 #[cfg(feature = "sound")]
 use crate::domain::sound::{SoundEffect, SoundManager};
 use crate::domain::tile::TileType;
@@ -346,7 +345,6 @@ impl Game {
             light_state,
             size: (80, 50),
             orientation: crate::render::Orientation::Isometric,
-            animation_frame: 0,
         };
 
         if let Some(sprite) = self.sprite_cache.get(&cache_key) {
@@ -382,7 +380,7 @@ impl Game {
                     material: Material { albedo: 0.7, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(10),
         };
@@ -397,7 +395,7 @@ bounding_box: BoundingBox::default(),
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.5, 1.5, 1.0) },
                 material: Material { albedo: 0.6, shade_side: true },
             }],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
@@ -412,7 +410,7 @@ bounding_box: BoundingBox::default(),
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 3.0) },
                 material: Material { albedo: 0.5, shade_side: true },
             }],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
@@ -427,7 +425,7 @@ bounding_box: BoundingBox::default(),
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 0.5) },
                 material: Material { albedo: 0.4, shade_side: true },
             }],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(2),
         };
@@ -442,7 +440,7 @@ bounding_box: BoundingBox::default(),
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (2.0, 2.0, 0.2) },
                 material: Material { albedo: 0.8, shade_side: false },
             }],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(1),
         };
@@ -457,7 +455,7 @@ bounding_box: BoundingBox::default(),
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (4.0, 3.0, 3.0) },
                 material: Material { albedo: 0.5, shade_side: true },
             }],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(15),
         };
@@ -479,7 +477,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.6, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(20),
         };
@@ -501,7 +499,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.8, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(20),
         };
@@ -516,7 +514,7 @@ bounding_box: BoundingBox::default(),
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.8, 1.5) },
                 material: Material { albedo: 0.6, shade_side: true },
             }],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(20),
         };
@@ -531,7 +529,7 @@ bounding_box: BoundingBox::default(),
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.8, 1.5) },
                 material: Material { albedo: 0.5, shade_side: true },
             }],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(20),
         };
@@ -546,7 +544,7 @@ bounding_box: BoundingBox::default(),
                 transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.8, 0.8, 0.5) },
                 material: Material { albedo: 1.0, shade_side: true },
             }],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
@@ -583,7 +581,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.4, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(15),
         };
@@ -620,7 +618,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.5, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(25),
         };
@@ -657,7 +655,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.5, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(25),
         };
@@ -694,7 +692,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.5, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(25),
         };
@@ -731,7 +729,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.5, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
@@ -773,7 +771,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.5, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
@@ -815,7 +813,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.4, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
@@ -857,7 +855,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.6, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
@@ -894,7 +892,7 @@ bounding_box: BoundingBox::default(),
                     material: Material { albedo: 0.4, shade_side: true },
                 },
             ],
-                animations: HashMap::new(),
+                
 bounding_box: BoundingBox::default(),
             draw_key: DrawKey(5),
         };
@@ -1867,5 +1865,63 @@ mod tests {
         let frame3 = loaded.frame();
         assert_eq!(frame3.width, 80);
         assert_eq!(frame3.height, 50);
+    }
+
+    /// A successful `Game::move_player(...)` must advance `game.world.time_of_day`
+    /// by exactly one turn. The world clock never moves today — `world.time_of_day.turn_count()`
+    /// stays at 0 forever — so the sun/moon lighting and sky gradient never change.
+    #[test]
+    fn moving_the_player_advances_the_world_clock() {
+        let mut game = Game::new_static();
+        // Try each direction; some may be blocked
+        let before = game.world.time_of_day.turn_count();
+        // Up
+        game.move_player(Direction::Up);
+        if game.world.time_of_day.turn_count() != before + 1 {
+            // Down
+            game.move_player(Direction::Down);
+            if game.world.time_of_day.turn_count() != before + 1 {
+                // Left
+                game.move_player(Direction::Left);
+                if game.world.time_of_day.turn_count() != before + 1 {
+                    // Right
+                    game.move_player(Direction::Right);
+                }
+            }
+        }
+        // At least one direction must have advanced the clock
+        assert!(
+            game.world.time_of_day.turn_count() == before + 1,
+            "World clock did not advance after any move direction; it is stuck at turn {}",
+            before
+        );
+    }
+
+    /// `get_or_render_sprite` builds its cache key with a HARDCODED light
+    /// (`LightState::from_light((0.0, 0.0, 1.0), 1.0)`) while the rasteriser
+    /// is built with the real time-of-day light. Sprites rendered under one
+    /// light are therefore reused under another, so the day/night shading never
+    /// changes on screen.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn sprite_cache_is_keyed_by_the_current_light() {
+        let mut game = Game::new_static();
+        // Render a first frame (populates the cache)
+        let _ = game.frame_with_render();
+        let after_first = game.sprite_cache.len();
+        assert!(after_first > 0, "sprite cache should not be empty after first frame");
+        // Change ONLY the light — no player movement, which would call
+        // mark_cache_dirty() and clear the cache, masking the bug.
+        game.world.time_of_day.advance_by(120);
+        // Render a second frame with the new light
+        let _ = game.frame_with_render();
+        // Sprites rendered under a different light must not be reused;
+        // the cache should have grown.
+        assert!(
+            game.sprite_cache.len() > after_first,
+            "sprites rendered under a different light must not be reused; \
+             cache stayed at {} after light change",
+            after_first
+        );
     }
 }

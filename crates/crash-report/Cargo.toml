@@ -1,10 +1,10 @@
 [package]
 name = "crash-report"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.85"
 license = "MIT OR Apache-2.0"
-description = "Shared crash/bug reporting for Dust Trail: panic hook, diagnostics capture, optional GitHub issue submission with full user token support and payload scrubbing."
+description = "Shared crash/bug reporting for Dust Trail: panic hook, diagnostics capture, optional GitHub issue submission."
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -21,4 +21,8 @@ thiserror = "2"
 urlencoding = "2"
 
 [dev-dependencies]
-# No dev-dependencies needed; all tests use standard library
+tempfile = "3"
+urlencoding = "2"
+
+[dev-dependencies]
+thiserror = "2"
