@@ -127,8 +127,6 @@ impl ModelRegistry {
         let key = model.key;
         self.definitions.insert(key, model.clone());
         self.models.insert(kind, key);
-        // Store a copy of the animations map so each entity kind owns its state.
-        // If the model has no animations field we default to empty (no animation).
         Ok(())
     }
 

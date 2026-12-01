@@ -168,7 +168,6 @@ pub enum SubmitError {
 /// Returns `SubmitError::Network` on network or HTTP errors.
 /// Returns `SubmitError::Status` on non-success HTTP status codes.
 /// Returns `SubmitError::Parse` if the response cannot be parsed.
-#[must_use]
 pub fn submit_report(
     report: &CrashReport,
     token: &str,
@@ -230,7 +229,7 @@ pub fn submit_report(
     let issue_url = issue
         .get("html_url")
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
+        .map(ToString::to_string)
         .ok_or_else(|| SubmitError::Parse("missing html_url in response".to_string()))?;
 
     Ok(issue_url)
@@ -240,7 +239,6 @@ pub fn submit_report(
 ///
 /// # Errors
 /// Returns an error if the file cannot be written.
-#[must_use]
 pub fn save_report_locally(report: &CrashReport, path: &std::path::Path) -> std::io::Result<()> {
     let json = report.to_json();
     std::fs::write(path, json)
@@ -250,7 +248,6 @@ pub fn save_report_locally(report: &CrashReport, path: &std::path::Path) -> std:
 ///
 /// # Errors
 /// Returns an error if the file cannot be read.
-#[must_use]
 pub fn load_report(path: &std::path::Path) -> std::io::Result<Option<CrashReport>> {
     if !path.exists() {
         return Ok(None);
