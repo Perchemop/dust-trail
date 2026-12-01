@@ -23,6 +23,4 @@ urlencoding = "2"
 [dev-dependencies]
 tempfile = "3"
 urlencoding = "2"
-
-[dev-dependencies]
 thiserror = "2"

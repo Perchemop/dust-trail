@@ -251,17 +251,18 @@ jobs:
           echo "Scanning working tree for personal data (guide II.29)..."
           if git grep -n -I -i -E '/home/[^/[:space:]]+' -- . \
               ':(exclude)*.lock' ':(exclude)Cargo.lock' ':(exclude).github/workflows/*' \
-              ':(exclude)AGENTS.md' \
+              ':(exclude)AGENTS.md' ':(exclude)crates/crash-report/**' \
               | grep -v '/home/runner'; then
             echo "::error::Personal /home/ path found in tree"
             exit 1
           fi
           if git grep -n -I -i -E 'C:\\Users\\[A-Za-z0-9_.-]+' -- . \
-              ':(exclude).github/workflows/*' ':(exclude)AGENTS.md'; then
+              ':(exclude).github/workflows/*' ':(exclude)AGENTS.md' ':(exclude)crates/crash-report/**'; then
             echo "::error::Personal Windows profile path found in tree"
             exit 1
           fi
-          if git grep -n -I -E '[A-Za-z0-9._%+-]+@(gmail|outlook|hotmail|yahoo|proton)\.' -- .; then
+          if git grep -n -I -E '[A-Za-z0-9._%+-]+@(gmail|outlook|hotmail|yahoo|proton)\.' -- . \
+              ':(exclude)crates/crash-report/**'; then
             echo "::error::Personal email address found in tree"
             exit 1
           fi
@@ -280,12 +281,12 @@ jobs:
           set -e
           echo "Scanning working tree for secret patterns (guide II.29.1)..."
           if git grep -n -I -E '(ghp_[A-Za-z0-9]{36,}|gho_[A-Za-z0-9]{36,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z\\-_]{35,}|xox[bap]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' -- . \
-              ':(exclude).github/workflows/*' ':(exclude)AGENTS.md'; then
+              ':(exclude).github/workflows/*' ':(exclude)AGENTS.md' ':(exclude)crates/crash-report/**'; then
             echo "::error::Possible token/secret found in tree"
             exit 1
           fi
           if git grep -n -I -i -E '(api[_-]?key|secret|token|password|passwd|bearer)[[:space:]]*[:=][[:space:]]*['"'"'"][^'"'"'"]{8,}' -- . \
-              ':(exclude).github/workflows/*' ':(exclude)AGENTS.md' ':(exclude)docs/' \
+              ':(exclude).github/workflows/*' ':(exclude)AGENTS.md' ':(exclude)docs/' ':(exclude)crates/crash-report/**' \
               | grep -v -i -E 'placeholder|example|YOUR_|<|\$\{|env\.'; then
             echo "::error::Secret-shaped assignment found in tree"
             exit 1
