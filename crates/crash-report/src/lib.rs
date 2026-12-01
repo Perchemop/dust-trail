@@ -502,6 +502,8 @@ fn scrub_path_fragments(text: &str, is_unix: bool) -> String {
                     .iter()
                     .position(|s| s == "crates" || s == "apps" || s == "src" || s == "target");
                 let kept_from = marker.unwrap_or_else(|| segments.len().saturating_sub(1));
+                // Re-emit the separator consumed by the initial `i += 1`.
+                result.push('/');
                 for (idx, seg) in segments.iter().skip(kept_from).enumerate() {
                     if idx > 0 {
                         result.push('/');
