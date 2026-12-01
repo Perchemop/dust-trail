@@ -140,7 +140,7 @@ pub enum SubmitResult {
 }
 
 /// Error that can occur when submitting a crash report.
-#[derive(Debug, Clone, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum SubmitError {
     /// Token was empty or whitespace-only.
     #[error("no authentication token provided")]
@@ -689,7 +689,10 @@ mod tests {
 
     #[test]
     fn issue_title_truncates_long_messages() {
-        let mut report = CrashReport::new("This is a very long error message that should be truncated", None);
+        let mut report = CrashReport::new(
+            "This is a very long error message that should be truncated".to_string(),
+            None,
+        );
         report.environment = Environment::capture("1.0.0");
 
         let title = issue_title(&report);
