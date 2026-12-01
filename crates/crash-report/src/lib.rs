@@ -6,8 +6,9 @@
 //! copied.
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::collections::HashMap;
-use std::panic::{self, AssertUnwindSafe, UnwindHook};
+use std::panic::{AssertUnwindSafe, UnwindHook};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A captured environment at the time of the crash.
@@ -183,7 +184,7 @@ pub fn submit_report(
         .header("Accept", "application/vnd.github+json")
         .header("Authorization", &format!("Bearer {}", token))
         .header("Content-Type", "application/json")
-        .send_json(ureq::json!(&json_body))
+        .send_json(json!(&json_body))
         .map_err(|e| SubmitError::Network(e.to_string()))?;
 
     let status_code = response.status().as_u16();
@@ -198,7 +199,7 @@ pub fn submit_report(
         let message = serde_json::from_str::<serde_json::Value>(&error_msg)
             .ok()
             .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(|s| s.to_string()))
-            .unwrap_or_else(|| "unknown error");
+            .unwrap_or_else(|| "unknown error".to_string());
 
         return Err(SubmitError::Status { code: status_code, message });
     }
@@ -272,7 +273,7 @@ pub fn issue_body(report: &CrashReport, config: &SubmissionConfig) -> String {
         } else {
             bt.clone()
         };
-        body.push_str("\n**Backtrace (scrubbed):**\n```\n{}\n```\n", scrubbed_bt);
+        body.push_str(&format!("\n**Backtrace (scrubbed):**\n```\n{}\n```\n", scrubbed_bt));
     }
 
     if !report.user_notes.is_empty() {
