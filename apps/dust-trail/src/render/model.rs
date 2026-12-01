@@ -1,6 +1,6 @@
 //! ObjectModel and ModelRegistry: maps game entity kinds to 3D models.
 
-use crate::render::primitive::{Primitive, Transform};
+use crate::render::primitive::Primitive;
 use std::collections::HashMap;
 
 /// Stable identifier for a model (e.g., "tree_oak", "player").
@@ -149,22 +149,6 @@ impl ModelRegistry {
     /// Check if a kind is registered.
     pub fn contains(&self, kind: EntityKind) -> bool {
         self.models.contains_key(&kind)
-    }
-
-    /// Convert the bounding box to a default transform position.
-    fn bounding_box_to_transform(&self) -> crate::render::primitive::Transform {
-        // Use the placeholder's bounding box as a simple transform position.
-        let bounding = self.placeholder.bounding_box;
-        let min = bounding.min;
-        let max = bounding.max;
-        let cx = (min.0 + max.0) / 2.0;
-        let cy = (min.1 + max.1) / 2.0;
-        let cz = (min.2 + max.2) / 2.0;
-        Transform {
-            translation: (cx, cy, cz),
-            rotation: (0.0, 0.0, 0.0),
-            scale: (1.0, 1.0, 1.0),
-        }
     }
 }
 

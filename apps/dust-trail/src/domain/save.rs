@@ -228,20 +228,20 @@ mod tests {
     /// "missing field `time_of_day`".
     #[test]
     fn save_without_time_of_day_still_loads() {
-        let mut game = Game::new_static();
+        let game = Game::new_static();
         let data = SaveData::with_slot(&game, "camp");
-        let mut value = serde_json::to_value(data).expect("to value");
+        let mut value = serde_json::to_value(&data).expect("to value");
         let object = value.as_object_mut().expect("object");
         // Remove the "time_of_day" key from the "world" object
         // to simulate a pre-clock save.
         if let Some(world_obj) = object.get_mut("world").and_then(|v| v.as_object_mut()) {
-            object.remove("time_of_day");
+            world_obj.remove("time_of_day");
         }
         // Serialise back and deserialise
-        let json = serde_json::to_string(&data).expect("serialise");
+        let json = serde_json::to_string(&value).expect("serialise");
         let loaded: SaveData = serde_json::from_str(&json).expect("deserialise pre-clock save");
         // Deserialisation must succeed (the migration rule for pre-clock saves
-        /// is "start at noon" — turn 120).
+        // is "start at noon" — turn 120).
         assert_eq!(loaded.world.time_of_day.turn_count(), 120);
     }
 }
