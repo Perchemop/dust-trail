@@ -179,7 +179,7 @@ pub fn submit_report(
         "labels": config.labels
     });
 
-    let response = ureq::post(&url)
+    let mut response = ureq::post(&url)
         .header("User-Agent", &config.user_agent)
         .header("Accept", "application/vnd.github+json")
         .header("Authorization", &format!("Bearer {}", token))
@@ -301,8 +301,10 @@ pub fn prefill_issue_url(
     report: &CrashReport,
     config: &SubmissionConfig,
 ) -> String {
-    let title = urlencoding::encode(&issue_title(report));
-    let body = urlencoding::encode(&issue_body(report, config));
+    let title_str = issue_title(report);
+    let body_str = issue_body(report, config);
+    let title = urlencoding::encode(&title_str);
+    let body = urlencoding::encode(&body_str);
 
     format!(
         "https://github.com/{}/{}/issues/new?title={}&body={}",
