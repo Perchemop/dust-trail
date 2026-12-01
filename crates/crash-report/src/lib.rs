@@ -325,7 +325,7 @@ where
     let env_clone = environment.clone();
     let on_report = std::sync::Arc::new(on_report);
 
-    let original_hook: Box<dyn Fn(&std::panic::PanicInfo) + Sync + Send + 'static> = std::panic::take_hook();
+    let original_hook: Box<dyn Fn(&std::panic::PanicHookInfo) + Sync + Send + 'static> = std::panic::take_hook();
 
     std::panic::set_hook(Box::new(move |info| {
         let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
@@ -369,7 +369,7 @@ where
     F: Fn(&CrashReport) + Send + Sync + 'static,
 {
     let env = Environment::capture(app_version);
-    install_panic_hook(env, on_report);
+    install_panic_hook(&env, on_report);
 }
 
 /// Where an unhandled crash report is parked for review on the next launch.
