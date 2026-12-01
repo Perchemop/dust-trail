@@ -252,8 +252,9 @@ impl SoundManager {
     /// the result latches "unavailable" and this and all later calls return a
     /// stub manager instantly. A genuine quick error (device busy, etc.) is
     /// returned to the caller without latching, preserving retry behaviour on
-    /// real desktops. If a probe that timed out later succeeds, it records
-    /// availability so a later call restores real audio.
+    /// real desktops. Once the timeout has latched headless, a late success
+    /// from the abandoned probe cannot re-arm the slow path: the latch wins
+    /// for the lifetime of the process.
     ///
     /// # Errors
     /// Returns the device error when the sink could not be opened quickly,
