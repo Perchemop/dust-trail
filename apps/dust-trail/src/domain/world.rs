@@ -153,6 +153,7 @@ pub struct World {
     pub npcs: Vec<Npc>,
     pub items: Vec<Item>,
     /// Time-of-day cycle: turns since midnight, sun position, light levels.
+    #[serde(default)]
     pub time_of_day: TimeOfDay,
 }
 

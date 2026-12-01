@@ -339,7 +339,9 @@ impl Game {
 
     #[cfg(feature = "gui")]
     fn get_or_render_sprite(&mut self, model: &crate::render::ObjectModel, raster: &crate::render::Rasteriser, camera: &crate::render::Camera) -> crate::render::Sprite {
-        let light_state = crate::render::LightState::from_light((0.0, 0.0, 1.0), 1.0);
+        let light_dir = self.world.time_of_day.light_dir_normalized();
+        let light_intensity = self.world.time_of_day.light_intensity();
+        let light_state = crate::render::LightState::from_light(light_dir, light_intensity);
         let cache_key = crate::render::CacheKey {
             model_key: model.key,
             light_state,
@@ -996,6 +998,8 @@ bounding_box: BoundingBox::default(),
 
         self.player.pos = new_pos;
         self.turn = self.turn.saturating_add(1);
+        // Advance the world clock (time-of-day)
+        self.world.advance_turn();
         #[cfg(feature = "gui")]
         self.mark_cache_dirty();
         self.update_npcs();

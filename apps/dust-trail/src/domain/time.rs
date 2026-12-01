@@ -42,6 +42,16 @@ impl TimeOfDay {
         Self::new(10, 240, 0.15)
     }
 
+    impl Default for TimeOfDay {
+        /// Default to noon (turn 120) for pre-clock save migration.
+        /// This is used by `#[serde(default)]` on World.time_of_day.
+        fn default() -> Self {
+            let mut t = Self::new(10, 240, 0.15);
+            t.turn_count = 120; // noon
+            t
+        }
+    }
+
     /// Advance the turn counter by one, wrapping at `turns_per_day`.
     /// Uses saturating arithmetic (NFR-209) so the counter never decrements.
     pub fn advance_turn(&mut self) {
