@@ -470,30 +470,43 @@ fn scrub_path_fragments(text: &str, is_unix: bool) -> String {
             // Unix path: starts with / followed by path chars
             if i < chars.len() && chars[i] == '/' {
                 i += 1;
-                // Consume path segment, extract only the last segment
+                // Collect the full path segments (including the '.' extension
+                // so file names like "lib.rs" stay intact).
+                let mut segments: Vec<String> = Vec::new();
                 let mut segment = String::new();
-                // Consume path characters
                 while i < chars.len() {
                     let c = chars[i];
                     if c == '/' {
                         if !segment.is_empty() {
-                            result.push('/');
-                            segment.clear();
+                            segments.push(std::mem::take(&mut segment));
                         }
                         i += 1;
                         continue;
                     }
-                    if c.is_alphanumeric() || c == '_' || c == '-' {
+                    if c.is_alphanumeric() || c == '_' || c == '-' || c == '.' {
                         segment.push(c);
                         i += 1;
                     } else {
                         break;
                     }
                 }
-                // Write the final segment
                 if !segment.is_empty() {
-                    result.push('/');
-                    result.push_str(&segment);
+                    segments.push(segment);
+                }
+                // DECISIONS.md D-004: keep from the first crate-relative
+                // marker segment onward ("crates"/"apps"/"src"/"target");
+                // otherwise keep only the basename. This drops the workspace
+                // prefix (/home/user/project/...) while preserving the
+                // crate-relative path (src/main.rs).
+                let marker = segments
+                    .iter()
+                    .position(|s| s == "crates" || s == "apps" || s == "src" || s == "target");
+                let kept_from = marker.unwrap_or_else(|| segments.len().saturating_sub(1));
+                for (idx, seg) in segments.iter().skip(kept_from).enumerate() {
+                    if idx > 0 {
+                        result.push('/');
+                    }
+                    result.push_str(seg);
                 }
                 // Continue consuming until we hit a non-path character
                 while i < chars.len() && chars[i] != '/' && chars[i] != '"' && chars[i] != '\'' {
@@ -960,8 +973,15 @@ mod tests {
             notes: std::collections::HashMap::new(),
         };
         let title = issue_title(&report);
-        // Title should not panic and should be truncated to <= 63 chars + "..."
-        assert!(title.len() <= 63 + 3 + 20); // generous upper bound
-        assert!(title.starts_with("Crash: "));
+        // The call must not panic on multi-byte input (the old byte-slicing
+        // panicked on non-char-boundary slices). The message portion of the
+        // title is at most 60 characters plus the "..." suffix.
+        let prefix = format!(
+            "Crash: {} v{} — ",
+            report.environment.os, report.environment.app_version
+        );
+        assert!(title.starts_with(&prefix));
+        let msg_part = &title[prefix.len()..];
+        assert!(msg_part.chars().count() <= 63, "message portion too long: {msg_part}");
     }
 }
