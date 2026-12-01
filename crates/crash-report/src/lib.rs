@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
-use std::panic::{AssertUnwindSafe, UnwindHook};
+use std::panic::AssertUnwindSafe;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A captured environment at the time of the crash.
@@ -319,7 +319,7 @@ where
     let env_clone = environment.clone();
     let on_report = std::sync::Arc::new(on_report);
 
-    let original_hook: Box<dyn UnwindHook> = std::panic::take_hook();
+    let original_hook: Box<dyn Fn(&std::panic::PanicInfo) + Sync + Send + 'static> = std::panic::take_hook();
 
     std::panic::set_hook(Box::new(move |info| {
         let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
