@@ -420,7 +420,11 @@ impl SoundManager {
                     let volume = self
                         .settings
                         .effective_volume(self.category_for_effect(effect));
-                    let player = player.lock().unwrap();
+                    // Poisoned-lock recovery: the player data stays usable
+                    // after a panic in another thread, so never panic here.
+                    let player = player
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
                     let source = source.amplify(volume);
                     player.append(source);
                 }
@@ -446,7 +450,9 @@ impl SoundManager {
     pub fn set_master_volume(&mut self, volume: f32) {
         self.settings.master_volume = volume.clamp(0.0, 1.0);
         if let Some(player) = &self.player {
-            let player = player.lock().unwrap();
+            let player = player
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             player.set_volume(self.settings.master_volume);
         }
     }
@@ -455,7 +461,9 @@ impl SoundManager {
     pub fn toggle_mute(&mut self) {
         self.settings.muted = !self.settings.muted;
         if let Some(player) = &self.player {
-            let player = player.lock().unwrap();
+            let player = player
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             if self.settings.muted {
                 player.set_volume(0.0);
             } else {
@@ -515,7 +523,9 @@ impl SoundManager {
     pub fn load_settings(&mut self, settings: SoundSettings) {
         self.settings = settings;
         if let Some(player) = &self.player {
-            let player = player.lock().unwrap();
+            let player = player
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             player.set_volume(if self.settings.muted {
                 0.0
             } else {

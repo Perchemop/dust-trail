@@ -3,7 +3,6 @@
 use crate::render::model::ModelKey;
 use crate::render::sprite::Sprite;
 use std::collections::{HashMap, VecDeque};
-use std::hash::Hash;
 
 /// Quantised light direction + intensity for cache keying.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

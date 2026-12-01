@@ -191,7 +191,7 @@ pub fn submit_report(
         "labels": config.labels
     });
 
-    let auth_header = format!("Bearer {}", token);
+    let auth_header = format!("Bearer {token}");
     let mut response = ureq::post(&url)
         .header("User-Agent", &config.user_agent)
         .header("Accept", "application/vnd.github+json")
@@ -294,7 +294,7 @@ pub fn issue_body(report: &CrashReport, config: &SubmissionConfig) -> String {
         } else {
             bt.clone()
         };
-        let _ = writeln!(body, "\n**Backtrace (scrubbed):**\n```\n{}\n```", scrubbed_bt);
+        let _ = writeln!(body, "\n**Backtrace (scrubbed):**\n```\n{scrubbed_bt}\n```");
     }
 
     if !report.user_notes.is_empty() {
