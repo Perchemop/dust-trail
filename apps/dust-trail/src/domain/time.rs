@@ -138,8 +138,8 @@ impl TimeOfDay {
     /// Advance the turn count by the given number of turns (saturating, NFR-209).
     pub fn advance_by(&mut self, turns: u32) {
         self.turn_count = self.turn_count.saturating_add(turns);
-        // Wrap around at the day boundary: turn_count cycles 0..turns_per_day-1.
-        if self.turn_count >= self.turns_per_day {
+        // Wrap around at the day boundary.
+        if self.turn_count > self.turns_per_day {
             self.turn_count = self.turn_count.saturating_sub(self.turns_per_day);
         }
     }
