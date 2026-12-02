@@ -12,6 +12,10 @@ jobs:
   # fails the job (guide Part II §29).
   check:
     runs-on: ubuntu-latest
+    permissions:
+      # The lockfile-drift repair commits the regenerated Cargo.lock back to
+      # the source branch (release --locked fails on a stale committed lock).
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -39,6 +43,28 @@ jobs:
             echo "Cargo.lock drifted from manifests — regenerating..."
             cargo generate-lockfile
             echo "Cargo.lock regenerated."
+            # Commit the regenerated lockfile back to the branch. Without
+            # this, the repair only exists on the runner: the later
+            # --locked steps here still pass (fresh lock), but the release
+            # job's `cargo build --release --locked` on the stale committed
+            # lock fails (v2.0.0 tag: lock held v1.5.1/0.2.0 workspace
+            # versions against 2.0.0/0.3.0 manifests). Commit as the Dev
+            # identity (II.26.7) so the authorship rule holds.
+            if ! git diff --quiet Cargo.lock; then
+              git config user.name "Dust Trail Dev"
+              git config user.email "dev@example.com"
+              # PR checkouts are a detached merge ref; move onto the real
+              # source branch head so the repair commit fast-forwards it.
+              BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}"
+              cp Cargo.lock /tmp/Cargo.lock.repaired
+              git fetch origin "$BRANCH"
+              git checkout -B "$BRANCH" "origin/$BRANCH"
+              cp /tmp/Cargo.lock.repaired Cargo.lock
+              git add Cargo.lock
+              git commit -m "ci: regenerate Cargo.lock to satisfy workspace manifests"
+              git push origin "$BRANCH"
+              echo "Cargo.lock committed back to the branch."
+            fi
           else
             echo "Cargo.lock satisfies the manifests."
           fi
