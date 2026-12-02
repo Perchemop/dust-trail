@@ -53,11 +53,16 @@ jobs:
             if ! git diff --quiet Cargo.lock; then
               git config user.name "Dust Trail Dev"
               git config user.email "dev@example.com"
+              # PR checkouts are a detached merge ref; move onto the real
+              # source branch head so the repair commit fast-forwards it.
+              BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}"
+              cp Cargo.lock /tmp/Cargo.lock.repaired
+              git fetch origin "$BRANCH"
+              git checkout -B "$BRANCH" "origin/$BRANCH"
+              cp /tmp/Cargo.lock.repaired Cargo.lock
               git add Cargo.lock
               git commit -m "ci: regenerate Cargo.lock to satisfy workspace manifests"
-              # PR checkouts are detached HEAD (merge ref); push explicitly
-              # to the source branch from GITHUB_HEAD_REF.
-              git push origin "HEAD:${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}"
+              git push origin "$BRANCH"
               echo "Cargo.lock committed back to the branch."
             fi
           else
