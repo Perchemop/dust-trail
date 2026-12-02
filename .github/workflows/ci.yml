@@ -12,6 +12,10 @@ jobs:
   # fails the job (guide Part II §29).
   check:
     runs-on: ubuntu-latest
+    permissions:
+      # The lockfile-drift repair commits the regenerated Cargo.lock back to
+      # the source branch (release --locked fails on a stale committed lock).
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -51,7 +55,9 @@ jobs:
               git config user.email "dev@example.com"
               git add Cargo.lock
               git commit -m "ci: regenerate Cargo.lock to satisfy workspace manifests"
-              git push
+              # PR checkouts are detached HEAD (merge ref); push explicitly
+              # to the source branch from GITHUB_HEAD_REF.
+              git push origin "HEAD:${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-main}}"
               echo "Cargo.lock committed back to the branch."
             fi
           else
