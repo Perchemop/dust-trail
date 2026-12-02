@@ -26,7 +26,7 @@ claim.
   6,287,073 tokens, or 0.248%, which is the cost of records
   that carry a session total but no per-message token breakdown. The largest
   single-session difference was 5,874,604 tokens.
-- **A note on the newest row:** the `v1.5.1` row was finalised at release
+- **A note on the `v1.5.1` row:** that row was finalised at release
   time from `docs/tokens.json`
   (284,971,538 this release / 2,525,965,249 cumulative, measured
   2026-11-20); work after that snapshot is not counted, so the interim
@@ -48,16 +48,21 @@ Measured at 2026-11-20T06:44:10.440706+10:30.
 | v1.3.0   | 2026-11-18 |          30_161_368 |     2_094_076_454 | UI polish and item system       |
 | v1.4.0   | 2026-11-18 |          37_820_864 |     2_131_897_318 | Inventory UI                    |
 | v1.5.0   | 2026-11-18 |         109_096_393 |     2_240_993_711 | Smarter AI and inventory UI     |
-| v1.5.1   | 2026-11-20 |   284_971_538       |   2,525,965,249   | Finalised at release time from `docs/tokens.json` (measured 2026-11-20T06:44:10+10:30). |
+| v1.5.1   | 2026-11-20 |         284_971_538 |     2,525,965,249 | Finalised at release time from `docs/tokens.json` (measured 2026-11-20T06:44:10+10:30). |
+| v2.0.0   | 2026-12-01 |             pending | 2,525,965,249 + v2.0.0 | Measurement pending: attribution rule calibration (see below). |
+
+## Measurement pending for v2.0.0
+
+The v2.0.0 token figure stays `pending` until the attribution rule is calibrated. This release mixed per-session and per-slice attribution, so a single number would not be measured data yet (guide §19 rule 3: measured only). The row is updated when the calibration lands; earlier rows are unchanged and remain verified.
 
 ## Totals
 
-- **Total tokens since the project began (verified):** 2,525,965,249 (through v1.5.1)
-- **Tokens in the current release (v1.5.1):** 284,971,538 (finalised at release time from `docs/tokens.json`)
+- **Total tokens since the project began (verified):** 2,525,965,249 (through v1.5.1; excludes the pending v2.0.0 row)
+- **Tokens in the current release (v2.0.0):** pending measurement
 
 ## Verified measurement sources
 
-The above numbers through v1.5.0 are cross-checked against measured OpenCode session data. The v1.5.1 row was finalised at release time from `docs/tokens.json`.
+The above numbers through v1.5.0 are cross-checked against measured OpenCode session data. The v1.5.1 row was finalised at release time from `docs/tokens.json`. The v2.0.0 row is deliberately pending and is not included in the verified total.
 
 ## Composition of the total
 
