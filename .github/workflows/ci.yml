@@ -39,6 +39,21 @@ jobs:
             echo "Cargo.lock drifted from manifests — regenerating..."
             cargo generate-lockfile
             echo "Cargo.lock regenerated."
+            # Commit the regenerated lockfile back to the branch. Without
+            # this, the repair only exists on the runner: the later
+            # --locked steps here still pass (fresh lock), but the release
+            # job's `cargo build --release --locked` on the stale committed
+            # lock fails (v2.0.0 tag: lock held v1.5.1/0.2.0 workspace
+            # versions against 2.0.0/0.3.0 manifests). Commit as the Dev
+            # identity (II.26.7) so the authorship rule holds.
+            if ! git diff --quiet Cargo.lock; then
+              git config user.name "Dust Trail Dev"
+              git config user.email "dev@example.com"
+              git add Cargo.lock
+              git commit -m "ci: regenerate Cargo.lock to satisfy workspace manifests"
+              git push
+              echo "Cargo.lock committed back to the branch."
+            fi
           else
             echo "Cargo.lock satisfies the manifests."
           fi
