@@ -1,25 +1,29 @@
 # Changelog - Dust Trail
 
-## v2.1.0 — Planned (Full 3D Content + Day/Night + Signed Installers + Debug Camera)
+## v2.1.0 — Planned (Full 3D Content + Signed Installers + Debug Camera)
 
 ### Added (planned)
 - **Full 3D content set** — 21 entity kinds as detailed 5+ primitive models (trees, buildings, NPCs, props, player)
 - **Animation system** — 4-frame walk cycles for player/NPCs/horse; PingPong idle animations for all entities; Attack/Death animations for combat entities
-- **Day/night cycle** — Turn-based time progression (10 turns/hour, 240 turns/day); directional light elevation/azimuth/intensity modulation; ambient fill at night (0.15); sky gradient background
-- **Time-of-day UI** — Toolbar sun/moon glyph + hour display; inspector panel exact time; sky gradient shifts with time
 - **Signed installers** — Windows MSI (signtool), macOS DMG (codesign + notarization + stapler), Linux .deb (dpkg-sig) & .AppImage (minisign); minisign signature on SHA256SUMS.txt
-- **CycloneDX SBOM** — Generated via cargo-cyclonedx, attached to release
 - **Minisign verification** — update-check crate verifies SHA256SUMS.txt.minisig before offering installer download
 - **Debug camera** — Ctrl+Shift+C toggle; mouse orbit (yaw/pitch), scroll zoom; 'P' toggles isometric/perspective; 'R' resets; state persisted in GUI settings
 
-## v2.0.0 — 2026-11-30 (GUI-only ASCII 3D)
+## v2.0.0 — 2026-12-01 (GUI-only ASCII 3D, turn-based day/night)
 
 ### Fixed
-- **CI test-suite hang: audio-device probe blocked forever on headless runners.** v2.0.0 made `sound` part of the default feature set, so every `Game` constructor opened the default audio output sink (`rodio::DeviceSinkBuilder::open_default_sink()`); on CI runners with no audio subsystem that ALSA enumeration blocks indefinitely and hung the `check` job's test phase (runs `46370653764`, `46371764408`, `46379926584`, `46383970108`). The sink is now opened through a bounded 2-second probe on a worker thread: success drives the real device, a timeout latches "audio unavailable" process-wide and every later construction is an instant stub, and genuine quick device errors still surface to the caller. Desktop behaviour is unchanged.
+- **CI test-suite hang: `scrub_secrets` looped forever.** The crash-report test binary never finished because the secret scrubber's replacement retained the matched prefix, so the next `find()` re-matched the same position and the search never advanced (cancelled run `46401474985`). The search now moves past the replacement, and the suite is green in run `46622418623`. The hang was in the crash-report tests, not in audio.
+- **Crash-report path scrubbing (D-004)** — absolute home-directory paths are reduced to their final segment before a report is built, so a crash payload cannot leak the user's home path.
+- **Crash-report Windows path panic** — `scrub_path_fragments` read past the end of a short drive-letter path; the added `i + 2 < chars.len()` bound removes the out-of-bounds panic.
+- **Crash-report issue title on multibyte text** — `issue_title` truncates at a character boundary, so a non-ASCII message cannot panic on a byte slice.
+- **Audio device probe bounded** — the default audio sink is opened through a bounded 2-second probe on a worker thread; a timeout latches "audio unavailable" process-wide and every later construction is an instant stub, so a headless CI runner cannot block on ALSA enumeration. Genuine quick device errors still surface to the caller, and desktop behaviour is unchanged.
 - **Entropy-dependent RNG seeded deterministically** — `Game::new()` seeds the world RNG (`42`), `Game::new_static()` seeds `0`, the serde deserialization fallback `default_rng()` seeds `0`, and `Game::from_save_data()` seeds the AI RNG from the save's turn count. Removes nondeterminism and any dependency on `getrandom` availability in test environments.
 
 ### Added
 - **Crash-report submission capability** — `crates/crash-report` now supports GitHub issue creation with user token; includes `submit_report()`, `prefill_issue_url()`, and complete payload scrubbing (`scrub_backtrace()`, `scrub_env_vars()`)
+- **Turn-based day/night cycle** — the world clock advances with the turn count (10 turns per hour, 240 turns per day); directional light elevation, azimuth and intensity are modulated across the day and an ambient fill (0.15) keeps night readable
+- **Time-of-day UI** — the toolbar shows a sun/moon glyph with a 24-hour clock, and the rendered sky and light shift with the time of day
+- **Light-keyed sprite cache** — the sprite cache key includes the current time-of-day light, so shading is recomputed when the clock moves and never serves a stale-lit sprite
 - Render module: 3D primitive types (Box, Cone, Ellipsoid, Cylinder, Capsule) with Transform and Material
 - ObjectModel and ModelRegistry mapping EntityKind to procedural models
 - Fixed isometric Camera with world→screen projection and screen_depth for painter's algorithm
@@ -44,10 +48,12 @@
 - Terminal interface (`tui` feature) — removed entirely
 - `crossterm` dependency — no longer used
 - `src/tui/` directory — deleted
+- Unwired debug-camera and animation scaffolding — `gui/camera.rs`, `gui/viewport.rs`, `DebugCameraState`, `ObjectModel.animations`, `CacheKey.animation_frame`, the `Rasteriser::render` animation-frame parameter, `render/animation.rs`, and 20 registry animation entries (guide §20 dead-code prohibition)
 
 ### Known limitations
-- CI green: format, clippy -D warnings, tests, multi-OS release builds.
-- Installers: `.msi` (Windows), `.dmg` (macOS), `.deb` (x86_64/arm64 Linux), `SHA256SUMS.txt`, signature, SBOM.
+- Installers are not yet code-signed or notarised (`signtool`, `codesign` and notarisation are a v2.1.0 deliverable), so Windows SmartScreen and macOS Gatekeeper may warn on first launch.
+- The update-check crate does not yet verify the minisign signature over `SHA256SUMS.txt` (v2.1.0 deliverable).
+- Walk-cycle, idle and combat animations are not implemented; entities render as static procedural models.
 
 ## v1.5.1 - 2026-11-20
 

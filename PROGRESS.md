@@ -1,6 +1,6 @@
-# Progress Update — PR #52, Branch opencode/ci
+# Progress Update — v2.0.0 (PR #52 merged 2026-12-01)
 
-## v2.0.0 + v2.1.0 Feature Removal
+## v2.0.0 Release + v2.1.0 Feature Removal
 
 ### Completed
 - Removed unwired debug-camera/viewport feature from v2.0.0 branch (guide §20 dead-code prohibition)
@@ -33,7 +33,7 @@
   - `cfg!(test)` guard in `SoundManager::new()` for instant stub in tests
 
 ### Verified
-- GUI edits compile and structure preserved (toolbar layout, right-to-left cluster)
+- Compile proof is CI run `46622418623` (head `c7f1071`), not a local build.
 - No `#[allow(dead_code)]` remaining in `gui/`
 - No references to deleted items in `release_notes.rs` or `save_dialog.rs`
 - `render::camera::Camera` (isometric) untouched — the real render camera
@@ -41,20 +41,19 @@
 - Time-of-day label is plain `ui.label()` with glyph + 24-hr clock
 - Cargo.lock restored from main
 
-### In Progress
-- 3 RED tests in place (expect failures in RED CI cycle):
-  - C1: `moving_the_player_advances_the_world_clock` (game.rs) — `advance_turn()` not called
-  - C2: `save_without_time_of_day_still_loads` (save.rs) — `World.time_of_day` lacks `#[serde(default)]`
-  - C3: `sprite_cache_is_keyed_by_the_current_light` (game.rs) — cache key uses hardcoded light
+### Merged
+- PR #52 squash-merged by the Dev account (`Perchemop`) at `2026-12-01T10:13:05Z`; merge commit `32f1569` on `main`.
+- Merge method: squash. Rebase was rejected because the branch carried merge commits, and branch protection disallows merge commits; squash keeps linear history (D-009).
+- Green verification: CI run `46622418623` at head `c7f1071` reported `=== CI RESULT: SUCCESS ===`.
+- Required checks green: `check`, `Build (windows-x86_64)`, `Build (macos-arm64)`, `Build (linux-arm64)`, `supply-chain`, `pr-author-is-dev`, `personal-data-scan`, `secret-scan`.
 
-### Still To Do
-- RED CI cycle (ci.sh run — expect 3 test failures for C1/C2/C3)
-- GREEN CI cycle (apply 3 production fixes):
-  1. Call `self.world.advance_turn()` in `Game::move_player()` (game.rs ~line 1000)
-  2. Add `#[serde(default)]` to `World.time_of_day` (world.rs:156) + fix save migration
-  3. Fix sprite cache key to use real time-of-day light (game.rs:343)
-- CI green
-- Merge PR #52 via ci.sh merge
-- Update tracking files (CHANGELOG, DECISIONS, PROGRESS, ROADMAP, REQUIREMENTS_TRACEABILITY, docs/tokens.md, docs/gaps.md)
-- Tag and publish v2.0.0 with installers
-- Verify assets via gh release view
+### TDD evidence (RED then GREEN)
+- C1 `moving_the_player_advances_the_world_clock` (game.rs) — RED before `Game::move_player` called `advance_turn()`; GREEN after the call was added.
+- C2 `save_without_time_of_day_still_loads` (save.rs) — RED before `World.time_of_day` carried `#[serde(default)]`; GREEN after the save-migration default landed.
+- C3 `sprite_cache_is_keyed_by_the_current_light` (game.rs) — RED while the cache key used a hardcoded light; GREEN after the key used the real time-of-day light.
+- Crash-report hang: RED in cancelled run `46401474985`, GREEN in run `46622418623` (root cause was the `scrub_secrets` infinite loop, not audio).
+
+### Next
+- Tag and publish `v2.0.0` with installers, `SHA256SUMS.txt`, signature and SBOM.
+- Verify the release assets with `gh release view v2.0.0`.
+- Open v2.1.0 tickets: per-entity walk-cycle/idle animations, the full 21-kind 5+ primitive content set, signed installers (signtool/codesign/minisign), minisign verification in update-check, and the debug camera.
