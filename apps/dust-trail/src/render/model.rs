@@ -195,4 +195,24 @@ mod tests {
         assert!(reg.register(EntityKind::Tree, model.clone()).is_ok());
         assert!(reg.register(EntityKind::Tree, model.clone()).is_err()); // duplicate
     }
+
+    /// T-301: the v2.1.0 content set fixes the roster at 21 entity kinds.
+    #[test]
+    fn entity_kind_set_has_twenty_one_kinds() {
+        assert_eq!(
+            EntityKind::all().len(),
+            21,
+            "v2.1.0 content set: 21 entity kinds expected"
+        );
+    }
+
+    /// T-301: every entity kind in `all()` must be distinct (no duplicates).
+    #[test]
+    fn entity_kind_all_list_has_no_duplicates() {
+        let all = EntityKind::all();
+        let mut seen = std::collections::HashSet::new();
+        for kind in all {
+            assert!(seen.insert(*kind), "duplicate EntityKind in all(): {kind:?}");
+        }
+    }
 }

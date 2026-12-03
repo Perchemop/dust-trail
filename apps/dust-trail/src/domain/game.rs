@@ -1495,6 +1495,36 @@ mod tests {
     use super::*;
     use crate::domain::game::Direction;
 
+    /// T-301: every entity kind's model is composed of at least 5 primitives
+    /// (v2.1.0 "full 3D content set" bar).
+    #[test]
+    fn every_entity_kind_model_has_at_least_five_primitives() {
+        let registry = Game::build_model_registry();
+        for kind in crate::render::EntityKind::all() {
+            let model = registry.model_for(*kind);
+            assert!(
+                model.primitives.len() >= 5,
+                "model for {kind:?} (key {}) has only {} primitives; v2.1.0 requires >= 5",
+                model.key,
+                model.primitives.len()
+            );
+        }
+    }
+
+    /// T-301: all entity kinds listed in `all()` are registered (no
+    /// placeholder fallbacks in the shipped content set).
+    #[test]
+    fn all_entity_kinds_are_registered_in_the_model_registry() {
+        let registry = Game::build_model_registry();
+        for kind in crate::render::EntityKind::all() {
+            let model = registry.model_for(*kind);
+            assert_ne!(
+                model.key, "placeholder",
+                "entity kind {kind:?} has no registered model"
+            );
+        }
+    }
+
     #[test]
     fn new_game_has_player_at_start() {
         let game = Game::new_static();
