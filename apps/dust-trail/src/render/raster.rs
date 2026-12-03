@@ -1,5 +1,6 @@
 //! Software rasteriser: project, fill, z-buffer, Lambertian shading.
 
+use crate::render::animation::AnimFrame;
 use crate::render::camera::Camera;
 use crate::render::model::ObjectModel;
 use crate::render::primitive::{Primitive, PrimitiveKind, Transform};
@@ -41,9 +42,35 @@ impl Rasteriser {
     /// Rasterise one model into a Sprite. Projects primitives, fills, writes z-buffer,
     /// applies Lambertian shading, converts luminance to glyph. Never panics on
     /// degenerate input; returns placeholder/empty sprite for empty/degenerate models.
-    pub fn render(&self, model: &ObjectModel, camera: &Camera) -> Sprite {
+    /// If `anim_frame` is provided, applies primitive deltas for the current animation frame.
+    pub fn render(&self, model: &ObjectModel, camera: &Camera, anim_frame: Option<&AnimFrame>) -> Sprite {
+        // Determine primitives to render: base or animated
+        let primitives_to_render: Vec<Primitive> = if let Some(frame) = anim_frame {
+            model.primitives
+                .iter()
+                .enumerate()
+                .map(|(i, primitive)| {
+                    let mut p = primitive.clone();
+                    if let Some(delta) = frame.primitive_deltas.get(i) {
+                        p.transform.translation.0 += delta.translation.0;
+                        p.transform.translation.1 += delta.translation.1;
+                        p.transform.translation.2 += delta.translation.2;
+                        p.transform.rotation.0 += delta.rotation.0;
+                        p.transform.rotation.1 += delta.rotation.1;
+                        p.transform.rotation.2 += delta.rotation.2;
+                        p.transform.scale.0 *= delta.scale.0;
+                        p.transform.scale.1 *= delta.scale.1;
+                        p.transform.scale.2 *= delta.scale.2;
+                    }
+                    p
+                })
+                .collect()
+        } else {
+            model.primitives.clone()
+        };
+
         // Empty model → empty sprite
-        if model.primitives.is_empty() {
+        if primitives_to_render.is_empty() {
             return Sprite::empty(model.key);
         }
 
@@ -61,18 +88,11 @@ impl Rasteriser {
         let mut fg_buffer = vec![vec![Rgb { r: 255, g: 255, b: 255 }; w]; h];
         let mut bg_buffer = vec![vec![Rgb { r: 0, g: 0, b: 0 }; w]; h];
 
-        // Build per-primitive transforms.
-        let transforms: Vec<Transform> = model.primitives
-            .iter()
-            .map(|primitive| primitive.transform)
-            .collect();
-
         // Rasterise each primitive
-        for (i, primitive) in model.primitives.iter().enumerate() {
+        for primitive in &primitives_to_render {
             self.rasterise_primitive(
                 primitive,
                 camera,
-                &transforms[i],
                 RasterBuffers {
                     z_buffer: &mut z_buffer,
                     char_buffer: &mut char_buffer,
@@ -110,11 +130,10 @@ impl Rasteriser {
         &self,
         primitive: &Primitive,
         camera: &Camera,
-        transform: &Transform,
         buffers: RasterBuffers<'_>,
     ) {
         // For each primitive kind, generate vertices and project to screen
-        let vertices = self.generate_primitive_vertices(primitive, transform);
+        let vertices = self.generate_primitive_vertices(primitive, &primitive.transform);
         
         // Project all vertices
         let mut screen_verts = Vec::with_capacity(vertices.len());
@@ -289,6 +308,7 @@ mod tests {
     use crate::render::camera::Camera;
     use crate::render::model::{ObjectModel, BoundingBox, DrawKey};
     use crate::render::primitive::{Primitive, Transform, Material, PrimitiveKind};
+    use std::collections::HashMap;
 
     fn make_rasteriser() -> Rasteriser {
         Rasteriser::new(32, 32).with_light((0.0, 0.0, 1.0))
@@ -324,6 +344,7 @@ mod tests {
             ],
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(10),
+            animations: HashMap::new(),
         }
     }
 
@@ -332,7 +353,7 @@ mod tests {
         let raster = make_rasteriser();
         let cam = make_camera();
         let model = make_tree_model();
-        let sprite = raster.render(&model, &cam);
+        let sprite = raster.render(&model, &cam, None);
         assert!(sprite.width > 0);
         assert!(sprite.height > 0);
         assert_eq!(sprite.cells.len(), sprite.depth.len());
@@ -352,8 +373,9 @@ mod tests {
             primitives: vec![],
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
+            animations: HashMap::new(),
         };
-        let sprite = raster.render(&model, &cam);
+        let sprite = raster.render(&model, &cam, None);
         assert!(sprite.is_empty());
         assert_eq!(sprite.width, 0);
         assert_eq!(sprite.height, 0);
@@ -364,7 +386,7 @@ mod tests {
         let raster = Rasteriser::new(0, 32);
         let cam = make_camera();
         let model = make_tree_model();
-        let sprite = raster.render(&model, &cam);
+        let sprite = raster.render(&model, &cam, None);
         assert!(sprite.is_empty());
     }
 
@@ -373,8 +395,8 @@ mod tests {
         let raster = make_rasteriser();
         let cam = make_camera();
         let model = make_tree_model();
-        let s1 = raster.render(&model, &cam);
-        let s2 = raster.render(&model, &cam);
+        let s1 = raster.render(&model, &cam, None);
+        let s2 = raster.render(&model, &cam, None);
         assert_eq!(s1.cells, s2.cells);
         assert_eq!(s1.depth, s2.depth);
         assert_eq!(s1.anchor, s2.anchor);
@@ -407,8 +429,9 @@ mod tests {
             ],
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
+            animations: HashMap::new(),
         };
-        let sprite = raster.render(&model, &cam);
+        let sprite = raster.render(&model, &cam, None);
         // Verify at least some cells have different glyphs (shading variation)
         let glyphs: std::collections::HashSet<char> = sprite.cells.iter()
             .flat_map(|row| row.iter().map(|(ch, _, _)| *ch))

@@ -1,5 +1,6 @@
 //! ObjectModel and ModelRegistry: maps game entity kinds to 3D models.
 
+use crate::render::animation::{AnimKey, Animation};
 use crate::render::primitive::{Material, Primitive, PrimitiveKind, Transform};
 use std::collections::HashMap;
 
@@ -34,6 +35,43 @@ pub struct ObjectModel {
     pub primitives: Vec<Primitive>,
     pub bounding_box: BoundingBox,
     pub draw_key: DrawKey,
+    pub animations: HashMap<AnimKey, Animation>,
+}
+
+impl ObjectModel {
+    /// Returns base primitives with animation deltas applied for current frame.
+    pub fn animated_primitives(&self, controller: &AnimationController) -> Vec<Primitive> {
+        let base_primitives = self.primitives.clone();
+
+        if let Some(current_anim) = controller.current_anim {
+            if let Some(animation) = self.animations.get(&current_anim) {
+                if !animation.is_empty() {
+                    if let Some(frame) = controller.current_frame(animation) {
+                        // Apply deltas to base primitives
+                        return base_primitives
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, mut primitive)| {
+                                if let Some(delta) = frame.primitive_deltas.get(i) {
+                                    primitive.transform.translation.0 += delta.translation.0;
+                                    primitive.transform.translation.1 += delta.translation.1;
+                                    primitive.transform.translation.2 += delta.translation.2;
+                                    primitive.transform.rotation.0 += delta.rotation.0;
+                                    primitive.transform.rotation.1 += delta.rotation.1;
+                                    primitive.transform.rotation.2 += delta.rotation.2;
+                                    primitive.transform.scale.0 *= delta.scale.0;
+                                    primitive.transform.scale.1 *= delta.scale.1;
+                                    primitive.transform.scale.2 *= delta.scale.2;
+                                }
+                                primitive
+                            })
+                            .collect();
+                    }
+                }
+            }
+        }
+        base_primitives
+    }
 }
 
 /// Game entity kinds that need models.
@@ -121,6 +159,7 @@ impl ModelRegistry {
             primitives: Vec::new(),
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
+            animations: HashMap::new(),
         };
         Self {
             models: HashMap::new(),
@@ -647,6 +686,7 @@ mod tests {
             primitives: vec![],
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
+            animations: HashMap::new(),
         };
         reg.register(EntityKind::Player, model).unwrap();
 
@@ -665,6 +705,7 @@ mod tests {
             primitives: vec![],
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(10),
+            animations: HashMap::new(),
         };
         assert!(reg.register(EntityKind::Tree, model.clone()).is_ok());
         assert!(reg.register(EntityKind::Tree, model.clone()).is_err()); // duplicate

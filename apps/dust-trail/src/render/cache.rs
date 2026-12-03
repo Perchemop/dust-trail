@@ -31,13 +31,15 @@ pub enum Orientation {
     Isometric,
 }
 
-/// Cache key: (model key, light state, size, orientation).
+/// Cache key: (model key, light state, size, orientation, animation frame).
+/// `animation_frame` is 0 for static models; >0 for animated (content hash of frame deltas).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CacheKey {
     pub model_key: ModelKey,
     pub light_state: LightState,
     pub size: (u32, u32),    // raster size
     pub orientation: Orientation,
+    pub animation_frame: u64, // 0 = static; >0 = frame content hash
 }
 
 /// Bounded LRU cache of rendered sprites.
@@ -118,6 +120,7 @@ mod tests {
             light_state: LightState { dir_x: 0, dir_y: 0, dir_z: 127, intensity: 255 },
             size: (32, 32),
             orientation: Orientation::Isometric,
+            animation_frame: 0,
         }
     }
 
