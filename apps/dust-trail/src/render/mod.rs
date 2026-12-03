@@ -1,8 +1,8 @@
 //! Render module: software 3D primitive rasteriser for ASCII viewport.
 //!
-//! This module is compiled only when the `gui` feature is enabled.
-//! It provides a headless, deterministic renderer that converts 3D primitive
-//! models into depth-aware ASCII sprites for the egui/eframe GUI frontend.
+//! Pure Rust and headless (no egui/eframe dependency) so model and content-set
+//! tests run in the default-feature CI pass (T-301). The egui frontend in
+//! `gui/` consumes the `Sprite`s produced here.
 
 pub mod primitive;
 pub mod model;
@@ -15,7 +15,7 @@ pub mod camera;
 
 // Re-export key types for convenience
 pub use primitive::{Primitive, PrimitiveKind, Transform, Material};
-pub use model::{ObjectModel, ModelKey, BoundingBox, ModelRegistry, EntityKind, DrawKey};
+pub use model::{ObjectModel, ModelKey, BoundingBox, ModelRegistry, EntityKind, DrawKey, standard_registry};
 pub use raster::Rasteriser;
 pub use glyph::luminance_to_glyph;
 pub use sprite::Sprite;

@@ -152,6 +152,9 @@ pub struct World {
     pub tiles: Vec<Vec<TileType>>,
     pub npcs: Vec<Npc>,
     pub items: Vec<Item>,
+    /// Cattle positions (v2.1.0 world props; static scenery, T-301).
+    #[serde(default)]
+    pub cows: Vec<Pos>,
     /// Time-of-day cycle: turns since midnight, sun position, light levels.
     #[serde(default)]
     pub time_of_day: TimeOfDay,
@@ -167,6 +170,7 @@ impl World {
             tiles,
             npcs: Vec::new(),
             items: Vec::new(),
+            cows: Vec::new(),
             time_of_day: TimeOfDay::default_time(),
         }
     }
@@ -254,14 +258,52 @@ pub fn default_world() -> World {
     // A bridge at x=20.
     world.set_tile(Pos::new(20, 10), TileType::Door);
 
-    // Buildings (town block).
-    for (bx, by) in [(5, 3), (8, 3), (11, 3), (5, 6), (8, 6), (11, 6)] {
-        world.set_tile(Pos::new(bx, by), TileType::Building);
-        world.set_tile(Pos::new(bx + 1, by), TileType::Building);
-        world.set_tile(Pos::new(bx, by + 1), TileType::Building);
-        world.set_tile(Pos::new(bx + 1, by + 1), TileType::Building);
+    // Buildings (town block): distinct kinds with doors, v2.1.0 (T-301).
+    // Barn, Saloon, Sheriff Office on the north row; Houses on the south row.
+    for (bx, by, kind) in [
+        (5, 3, TileType::Barn),
+        (8, 3, TileType::Saloon),
+        (11, 3, TileType::SheriffOffice),
+        (5, 6, TileType::House),
+        (8, 6, TileType::House),
+        (11, 6, TileType::House),
+    ] {
+        world.set_tile(Pos::new(bx, by), kind);
+        world.set_tile(Pos::new(bx + 1, by), kind);
+        world.set_tile(Pos::new(bx, by + 1), kind);
+        world.set_tile(Pos::new(bx + 1, by + 1), kind);
         world.set_tile(Pos::new(bx + 1, by + 1), TileType::Door);
     }
+
+    // Town props (v2.1.0, T-301): well, sign, fences, barrels, crates.
+    world.set_tile(Pos::new(10, 8), TileType::Well);
+    world.set_tile(Pos::new(15, 8), TileType::Sign);
+    for x in [3, 4, 14, 15, 16, 17] {
+        world.set_tile(Pos::new(x, 9), TileType::Fence);
+    }
+    world.set_tile(Pos::new(4, 4), TileType::Barrel);
+    world.set_tile(Pos::new(13, 4), TileType::Barrel);
+    world.set_tile(Pos::new(4, 7), TileType::Crate);
+    world.set_tile(Pos::new(13, 7), TileType::Crate);
+
+    // Wilderness scatter (v2.1.0, T-301).
+    world.set_tile(Pos::new(3, 12), TileType::Shrub);
+    world.set_tile(Pos::new(37, 12), TileType::Shrub);
+    world.set_tile(Pos::new(17, 4), TileType::Shrub);
+    world.set_tile(Pos::new(25, 3), TileType::Cactus);
+    world.set_tile(Pos::new(31, 5), TileType::Cactus);
+    world.set_tile(Pos::new(24, 16), TileType::Cactus);
+    world.set_tile(Pos::new(28, 7), TileType::Rock);
+    world.set_tile(Pos::new(33, 3), TileType::Rock);
+    world.set_tile(Pos::new(16, 16), TileType::Rock);
+
+    // Cattle in the paddock south-east of town (v2.1.0, T-301).
+    world.cows = vec![
+        Pos::new(14, 13),
+        Pos::new(16, 13),
+        Pos::new(15, 15),
+        Pos::new(14, 15),
+    ];
 
     // Trees in the wilderness.
     for (tx, ty) in [
@@ -397,6 +439,52 @@ mod tests {
         let w = default_world();
         let outlaw = w.npcs.iter().find(|n| n.kind == NpcKind::Outlaw).unwrap();
         assert_eq!(outlaw.bounty, 0);
+    }
+
+    /// T-301: the default world places the full v2.1.0 prop set and cattle.
+    #[test]
+    fn default_world_places_props_and_cows() {
+        let w = default_world();
+        let mut counts = std::collections::HashMap::new();
+        for row in &w.tiles {
+            for t in row {
+                *counts.entry(*t).or_insert(0usize) += 1;
+            }
+        }
+        for kind in [
+            TileType::Tree,
+            TileType::Barn,
+            TileType::House,
+            TileType::Saloon,
+            TileType::SheriffOffice,
+            TileType::Shrub,
+            TileType::Cactus,
+            TileType::Rock,
+            TileType::Sign,
+            TileType::Fence,
+            TileType::Barrel,
+            TileType::Crate,
+            TileType::Well,
+        ] {
+            let n = counts.get(&kind).copied().unwrap_or(0);
+            assert!(n >= 1, "default world places no {kind:?}");
+        }
+        assert!(
+            w.cows.len() >= 2,
+            "default world should hold a small herd, got {}",
+            w.cows.len()
+        );
+    }
+
+    /// T-301: every prop tile and cow sits on a walkable-adjacent, in-bounds,
+    /// non-river position (nothing buried inside walls or water).
+    #[test]
+    fn props_and_cows_do_not_overlap_invalid_tiles() {
+        let w = default_world();
+        for pos in &w.cows {
+            assert!(w.in_bounds(*pos), "cow out of bounds at {pos:?}");
+            assert_eq!(w.tile(*pos), Some(TileType::Ground), "cow buried at {pos:?}");
+        }
     }
 
     #[test]

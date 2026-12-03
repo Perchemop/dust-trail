@@ -53,7 +53,24 @@
 - C3 `sprite_cache_is_keyed_by_the_current_light` (game.rs) — RED while the cache key used a hardcoded light; GREEN after the key used the real time-of-day light.
 - Crash-report hang: RED in cancelled run `46401474985`, GREEN in run `46622418623` (root cause was the `scrub_secrets` infinite loop, not audio).
 
+### v2.0.0 Release — Completed (2026-12-03)
+- Tag `v2.0.0` retagged to commit `e3a9d09` (Cargo.lock fix + `libasound2-dev` for alsa-sys on Linux).
+- Release workflow `47074903357` green: all 4 build jobs (linux-x86_64 3m17s, macos-arm64 4m6s, linux-arm64 1m53s, windows-x86_64 4m53s) + release job 1m31s.
+- Release assets published (7): `dust-trail-windows-x86_64.msi`, `dust-trail-macos-arm64.dmg`, `dust-trail-linux-x86_64.deb`, `dust-trail-linux-arm64.deb`, `SHA256SUMS.txt`, `SHA256SUMS.txt.asc` (GPG detached), `dust-trail-sbom.cdx.json` (CycloneDX).
+- Release job steps green: Verify exact installer set → Generate SHA256SUMS.txt → Sign (GPG) → Generate CycloneDX SBOM → Scan release assets (personal paths & secrets) → Create or update release.
+- ROADMAP.md updated: v2.0.0 readiness 100% Released with CI run `47074903357`.
+
+### v2.1.0 Tickets Created (2026-12-03)
+- T-301: Full 3D content set — 21 entity kinds, 5+ primitive models.
+- T-302: Walk-cycle (4-frame) + idle animations, animation state machine.
+- T-303: Windows MSI signing (signtool, RFC 3161 timestamp, Secrets).
+- T-304: macOS DMG codesign + notarization (hardened runtime, staple).
+- T-305: Linux .deb (dpkg-sig) + AppImage (minisign) signing.
+- T-306: minisign verification in update-check crate (embedded public key).
+- T-307: Debug camera core (Ctrl+Shift+C, orbit, zoom, iso/perspective).
+- T-308: Debug camera settings persistence (settings.toml, GUI panel).
+- T-309: CI release workflow rewrite for signing + notarization pipeline.
+
 ### Next
-- Tag and publish `v2.0.0` with installers, `SHA256SUMS.txt`, signature and SBOM.
-- Verify the release assets with `gh release view v2.0.0`.
-- Open v2.1.0 tickets: per-entity walk-cycle/idle animations, the full 21-kind 5+ primitive content set, signed installers (signtool/codesign/minisign), minisign verification in update-check, and the debug camera.
+- Execute v2.1.0 tickets in dependency order: T-301 → T-302 (content+animation), T-307 → T-308 (debug camera), T-303/T-304/T-305 → T-306 → T-309 (signing chain).
+- External prerequisites for signing tickets: Windows code-signing cert, Apple Developer ID + notarization profile, GPG + minisign keypair (owner procurement; tickets document setup).
