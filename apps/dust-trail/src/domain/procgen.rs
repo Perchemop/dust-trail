@@ -245,7 +245,10 @@ fn place_trees(
 }
 
 /// Scatter shrubs, cacti, and rocks in the wilderness (v2.1.0, T-301).
-/// Deterministic for a given seed: seeded RNG, single pass, only on Ground.
+/// Deterministic for a given seed. Candidates are collected before placement,
+/// then evenly spaced selections cycle through every kind. Unlike independent
+/// low-probability rolls, this guarantees all three kinds whenever at least
+/// three wilderness ground tiles are available.
 fn place_props(tiles: &mut [Vec<TileType>], rng: &mut StdRng, width: i32, height: i32) {
     let margin = 3i32;
     let town_left = 5i32;
@@ -258,16 +261,28 @@ fn place_props(tiles: &mut [Vec<TileType>], rng: &mut StdRng, width: i32, height
         TileType::Cactus,
         TileType::Rock,
     ];
+    let mut candidates = Vec::new();
     for y in margin..(height - margin) {
         for x in margin..(width - margin) {
             if x >= town_left && x <= town_right && y >= town_top && y <= town_bottom + 2 {
                 continue;
             }
-            if rng.random_bool(0.02) && tiles[y as usize][x as usize] == TileType::Ground {
-                let kind = kinds[rng.random_range(0..kinds.len())];
-                tiles[y as usize][x as usize] = kind;
+            if tiles[y as usize][x as usize] == TileType::Ground {
+                candidates.push((x, y));
             }
         }
+    }
+
+    let target = (candidates.len() / 8).max(kinds.len()).min(candidates.len());
+    if target == 0 {
+        return;
+    }
+    let start = rng.random_range(0..candidates.len());
+    let step = (candidates.len() / target).max(1);
+    for index in 0..target {
+        let candidate = (start + index * step) % candidates.len();
+        let (x, y) = candidates[candidate];
+        tiles[y as usize][x as usize] = kinds[index % kinds.len()];
     }
 }
 
