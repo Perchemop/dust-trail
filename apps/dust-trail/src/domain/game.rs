@@ -1082,6 +1082,10 @@ impl Game {
             sprite_cache: SpriteCache::new(256),
             #[cfg(feature = "gui")]
             cache_dirty: false,
+            #[cfg(feature = "gui")]
+            animation_controllers: HashMap::new(),
+            #[cfg(feature = "gui")]
+            prev_entity_positions: HashMap::new(),
         };
         // Restore sound settings from save data
         #[cfg(feature = "sound")]

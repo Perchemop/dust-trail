@@ -79,6 +79,12 @@ impl Animation {
     }
 }
 
+impl Default for Animation {
+    fn default() -> Self {
+        Self::static_animation()
+    }
+}
+
 /// Animation controller: tracks current animation, frame index, and frame timer.
 /// Uses fixed-point arithmetic (integer ticks per frame) for cross-platform determinism.
 #[derive(Clone, Debug)]

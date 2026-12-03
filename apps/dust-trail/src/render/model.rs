@@ -1,6 +1,6 @@
 //! ObjectModel and ModelRegistry: maps game entity kinds to 3D models.
 
-use crate::render::animation::{AnimKey, Animation};
+use crate::render::animation::{AnimKey, Animation, AnimFrame, LoopMode, PrimitiveDelta};
 use crate::render::primitive::{Material, Primitive, PrimitiveKind, Transform};
 use std::collections::HashMap;
 
