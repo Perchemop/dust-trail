@@ -244,6 +244,58 @@ fn place_trees(
     }
 }
 
+/// Scatter shrubs, cacti, and rocks in the wilderness (v2.1.0, T-301).
+/// Deterministic for a given seed: seeded RNG, single pass, only on Ground.
+fn place_props(tiles: &mut [Vec<TileType>], rng: &mut StdRng, width: i32, height: i32) {
+    let margin = 3i32;
+    let town_left = 5i32;
+    let town_right = (width - 5).max(town_left + 1);
+    let town_top = 3i32;
+    let town_bottom = (height - 3).max(town_top + 1);
+    let kinds = [
+        TileType::Shrub,
+        TileType::Shrub,
+        TileType::Cactus,
+        TileType::Rock,
+    ];
+    for y in margin..(height - margin) {
+        for x in margin..(width - margin) {
+            if x >= town_left && x <= town_right && y >= town_top && y <= town_bottom + 2 {
+                continue;
+            }
+            if rng.random_bool(0.02) && tiles[y as usize][x as usize] == TileType::Ground {
+                let kind = kinds[rng.random_range(0..kinds.len())];
+                tiles[y as usize][x as usize] = kind;
+            }
+        }
+    }
+}
+
+/// Place a small cattle herd on free ground south of the town (v2.1.0, T-301).
+/// Deterministic for a given seed.
+fn place_cows(tiles: &[Vec<TileType>], rng: &mut StdRng, width: i32, height: i32) -> Vec<Pos> {
+    let target = 4usize;
+    // Paddock: below the town block, above the bottom margin.
+    let pad_top = ((height - 3).max(13)).min(height - 4);
+    let pad_left = (width / 3).max(5);
+    let pad_right = (pad_left + 8).min(width - 4);
+    let mut cows = Vec::new();
+    for _ in 0..64 {
+        if cows.len() >= target {
+            break;
+        }
+        let x = rng.random_range(pad_left..=pad_right.max(pad_left));
+        let y = rng.random_range(pad_top..=(height - 4).max(pad_top));
+        if tiles[y as usize][x as usize] == TileType::Ground {
+            let pos = Pos::new(x, y);
+            if !cows.contains(&pos) {
+                cows.push(pos);
+            }
+        }
+    }
+    cows
+}
+
 /// Place key locations as Building tiles in the town area, and return their metadata.
 fn place_key_locations_tiles(
     tiles: &mut [Vec<TileType>],
@@ -475,6 +527,10 @@ pub fn generate(config: GenerationConfig) -> GeneratedWorld {
     // 9. Scatter trees in the wilderness.
     place_trees(&mut tiles, &mut rng, wilderness_ratio, width, height);
 
+    // 9.5. Scatter shrubs/cacti/rocks and a cattle herd (v2.1.0, T-301).
+    place_props(&mut tiles, &mut rng, width, height);
+    let cows = place_cows(&tiles, &mut rng, width, height);
+
     // 10. Build the World struct.
     let world = World {
         width,
@@ -490,6 +546,7 @@ pub fn generate(config: GenerationConfig) -> GeneratedWorld {
             // Outlaw entry - ensure valid position.
         ],
         items,
+        cows,
         time_of_day: crate::domain::time::TimeOfDay::default_time(),
     };
 
@@ -597,5 +654,37 @@ mod tests {
             // Basic playability: player can reach sheriff and outlaw positions.
             assert!(gw.world.is_walkable(Pos::new(2, 2)));
         }
+    }
+
+    /// T-301: generated worlds carry cattle on free ground, deterministically.
+    #[test]
+    fn generated_world_has_deterministic_cows_on_ground() {
+        let w1 = generate_from_seed(7);
+        let w2 = generate_from_seed(7);
+        assert_eq!(w1.cows, w2.cows, "same seed must give same herd");
+        assert!(!w1.cows.is_empty(), "herd should be non-empty");
+        for pos in &w1.cows {
+            assert_eq!(w1.tile(*pos), Some(TileType::Ground));
+        }
+    }
+
+    /// T-301: generated worlds scatter at least one wilderness prop.
+    #[test]
+    fn generated_world_scatters_props() {
+        let mut found_shrub = false;
+        let mut found_cactus = false;
+        let mut found_rock = false;
+        let w = generate_from_seed(42);
+        for row in &w.tiles {
+            for t in row {
+                found_shrub |= *t == TileType::Shrub;
+                found_cactus |= *t == TileType::Cactus;
+                found_rock |= *t == TileType::Rock;
+            }
+        }
+        assert!(
+            found_shrub && found_cactus && found_rock,
+            "wilderness scatter should place shrubs, cacti, and rocks"
+        );
     }
 }

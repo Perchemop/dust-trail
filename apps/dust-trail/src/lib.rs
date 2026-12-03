@@ -10,7 +10,9 @@ pub mod domain;
 #[cfg(feature = "gui")]
 pub mod gui;
 
-#[cfg(feature = "gui")]
+/// Render layer: primitives, models, rasteriser, sprite cache. Pure Rust and
+/// headless — no egui/eframe dependency — so model/content tests run in the
+/// default-feature CI pass (T-301).
 pub mod render;
 
 #[cfg(feature = "gui")]

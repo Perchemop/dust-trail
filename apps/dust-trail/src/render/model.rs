@@ -1,6 +1,6 @@
 //! ObjectModel and ModelRegistry: maps game entity kinds to 3D models.
 
-use crate::render::primitive::Primitive;
+use crate::render::primitive::{Material, Primitive, PrimitiveKind, Transform};
 use std::collections::HashMap;
 
 /// Stable identifier for a model (e.g., "tree_oak", "player").
@@ -59,6 +59,8 @@ pub enum EntityKind {
     Barrel,
     Crate,
     Well,
+    /// New v2.1.0 world prop (T-301): wandering cattle.
+    Cow,
 }
 
 impl EntityKind {
@@ -85,7 +87,15 @@ impl EntityKind {
             EntityKind::Barrel,
             EntityKind::Crate,
             EntityKind::Well,
+            EntityKind::Cow,
         ]
+    }
+
+    /// Map a legacy generic `Building` tile to a renderable entity kind.
+    /// Old saves carry the undifferentiated `TileType::Building`; they render
+    /// as a House (v2.1.0 keeps the variant for save compatibility).
+    pub fn for_legacy_building() -> EntityKind {
+        EntityKind::House
     }
 }
 
@@ -152,6 +162,470 @@ impl ModelRegistry {
     }
 }
 
+
+/// Shorthand constructor for one primitive of a model (T-301 content set).
+fn prim(kind: PrimitiveKind, at: (f32, f32, f32), scale: (f32, f32, f32), albedo: f32) -> Primitive {
+    Primitive {
+        kind,
+        transform: Transform {
+            translation: at,
+            rotation: (0.0, 0.0, 0.0),
+            scale,
+        },
+        material: Material {
+            albedo,
+            shade_side: true,
+        },
+    }
+}
+
+/// Build the standard v2.1.0 model registry: all 21 entity kinds, each composed
+/// of at least 5 primitives (T-301 "full 3D content set").
+///
+/// Pure and headless — no GUI dependency — so the content-set completeness
+/// tests run in the default-feature CI pass.
+///
+/// Water note (T-301 AC): `Water` remains a **flat terrain tile** in the world
+/// (`TileType::Water` is never routed through the 3D sprite path); the
+/// registered model below is a ripple-pond surface kept for registry
+/// completeness and exercised by the content-set tests.
+pub fn standard_registry() -> ModelRegistry {
+    let mut registry = ModelRegistry::new();
+
+    // Tree: trunk cylinder + 3 canopy ellipsoids + 2 branch boxes.
+    registry
+        .register(
+            EntityKind::Tree,
+            ObjectModel {
+                key: "tree_oak",
+                name: "Oak Tree".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.0), (0.4, 0.4, 3.0), 0.4),
+                    prim(PrimitiveKind::Ellipsoid, (0.0, 0.0, 3.4), (2.4, 2.4, 1.8), 0.7),
+                    prim(PrimitiveKind::Ellipsoid, (-1.0, 0.6, 2.6), (1.4, 1.4, 1.0), 0.65),
+                    prim(PrimitiveKind::Ellipsoid, (1.0, -0.6, 2.8), (1.3, 1.3, 1.0), 0.6),
+                    prim(PrimitiveKind::Box, (0.9, 0.4, 1.8), (1.2, 0.2, 0.2), 0.45),
+                    prim(PrimitiveKind::Box, (-0.8, -0.4, 2.2), (1.0, 0.2, 0.2), 0.45),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(10),
+            },
+        )
+        .unwrap();
+
+    // Shrub: 3 leaf clumps + 2 stems.
+    registry
+        .register(
+            EntityKind::Shrub,
+            ObjectModel {
+                key: "shrub",
+                name: "Shrub".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.0), (0.12, 0.12, 0.6), 0.4),
+                    prim(PrimitiveKind::Cylinder, (0.3, -0.2, 0.0), (0.1, 0.1, 0.5), 0.4),
+                    prim(PrimitiveKind::Ellipsoid, (0.0, 0.0, 0.8), (1.0, 1.0, 0.7), 0.65),
+                    prim(PrimitiveKind::Ellipsoid, (0.5, -0.3, 0.6), (0.7, 0.7, 0.5), 0.6),
+                    prim(PrimitiveKind::Ellipsoid, (-0.4, 0.3, 0.7), (0.6, 0.6, 0.45), 0.7),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(5),
+            },
+        )
+        .unwrap();
+
+    // Cactus: main column + 2 arms (elbow + upright).
+    registry
+        .register(
+            EntityKind::Cactus,
+            ObjectModel {
+                key: "cactus",
+                name: "Cactus".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.0), (0.35, 0.35, 2.6), 0.5),
+                    prim(PrimitiveKind::Cylinder, (0.65, 0.0, 1.0), (0.5, 0.25, 0.25), 0.5),
+                    prim(PrimitiveKind::Cylinder, (0.9, 0.0, 1.45), (0.22, 0.22, 0.9), 0.5),
+                    prim(PrimitiveKind::Cylinder, (-0.65, 0.0, 0.7), (0.45, 0.22, 0.22), 0.5),
+                    prim(PrimitiveKind::Cylinder, (-0.85, 0.0, 1.1), (0.2, 0.2, 0.7), 0.5),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(5),
+            },
+        )
+        .unwrap();
+
+    // Rock: boulder cluster (3 ellipsoids + 2 slab boxes).
+    registry
+        .register(
+            EntityKind::Rock,
+            ObjectModel {
+                key: "rock",
+                name: "Rock".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Ellipsoid, (0.0, 0.0, 0.2), (0.9, 0.8, 0.5), 0.45),
+                    prim(PrimitiveKind::Ellipsoid, (0.5, 0.3, 0.12), (0.5, 0.45, 0.3), 0.4),
+                    prim(PrimitiveKind::Ellipsoid, (-0.45, -0.25, 0.1), (0.45, 0.4, 0.28), 0.5),
+                    prim(PrimitiveKind::Box, (0.0, 0.4, 0.06), (0.6, 0.3, 0.15), 0.42),
+                    prim(PrimitiveKind::Box, (-0.3, 0.1, 0.04), (0.4, 0.5, 0.1), 0.38),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(2),
+            },
+        )
+        .unwrap();
+
+    // Water: ripple pond surface (see module doc: tile stays flat; model kept
+    // for registry completeness).
+    registry
+        .register(
+            EntityKind::Water,
+            ObjectModel {
+                key: "water",
+                name: "Water".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Ellipsoid, (0.0, 0.0, 0.0), (2.0, 2.0, 0.15), 0.8),
+                    prim(PrimitiveKind::Ellipsoid, (0.7, 0.4, 0.03), (0.9, 0.7, 0.08), 0.85),
+                    prim(PrimitiveKind::Ellipsoid, (-0.6, -0.5, 0.03), (0.7, 0.6, 0.07), 0.82),
+                    prim(PrimitiveKind::Ellipsoid, (-0.3, 0.8, 0.02), (0.5, 0.4, 0.06), 0.88),
+                    prim(PrimitiveKind::Ellipsoid, (0.9, -0.7, 0.02), (0.45, 0.4, 0.06), 0.86),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(1),
+            },
+        )
+        .unwrap();
+
+    // Barn: base box + gable roof + big doors + 2 hay bales.
+    registry
+        .register(
+            EntityKind::Barn,
+            ObjectModel {
+                key: "barn",
+                name: "Barn".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 0.0), (4.0, 3.0, 2.6), 0.5),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 2.6), (0.6, 2.4, 4.0), 0.55),
+                    prim(PrimitiveKind::Box, (0.0, -1.55, 0.9), (1.4, 0.15, 1.8), 0.45),
+                    prim(PrimitiveKind::Box, (1.0, -1.55, 0.7), (0.7, 0.12, 1.4), 0.4),
+                    prim(PrimitiveKind::Cylinder, (-1.4, 1.0, 0.45), (0.45, 0.45, 0.9), 0.75),
+                    prim(PrimitiveKind::Cylinder, (-1.4, 0.0, 0.45), (0.45, 0.45, 0.9), 0.7),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(15),
+            },
+        )
+        .unwrap();
+
+    // Player: torso + hat crown + hat brim + 2 legs + arm.
+    registry
+        .register(
+            EntityKind::Player,
+            ObjectModel {
+                key: "player",
+                name: "Player".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 1.0), (1.0, 0.8, 1.4), 0.9),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 1.9), (0.75, 0.75, 0.25), 0.6),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 1.75), (1.05, 1.05, 0.1), 0.6),
+                    prim(PrimitiveKind::Capsule, (-0.3, 0.0, 0.0), (0.22, 0.22, 1.0), 0.8),
+                    prim(PrimitiveKind::Capsule, (0.3, 0.0, 0.0), (0.22, 0.22, 1.0), 0.8),
+                    prim(PrimitiveKind::Capsule, (0.65, 0.0, 1.1), (0.18, 0.18, 1.0), 0.85),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(20),
+            },
+        )
+        .unwrap();
+
+    // Sheriff: torso + hat + brim + star badge + 2 legs (distinct albedo).
+    registry
+        .register(
+            EntityKind::Sheriff,
+            ObjectModel {
+                key: "sheriff",
+                name: "Sheriff".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 1.0), (1.1, 0.8, 1.4), 0.7),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 1.9), (0.78, 0.78, 0.28), 0.8),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 1.74), (1.1, 1.1, 0.1), 0.8),
+                    prim(PrimitiveKind::Ellipsoid, (0.3, -0.42, 1.5), (0.2, 0.1, 0.2), 1.0),
+                    prim(PrimitiveKind::Capsule, (-0.3, 0.0, 0.0), (0.22, 0.22, 1.0), 0.6),
+                    prim(PrimitiveKind::Capsule, (0.3, 0.0, 0.0), (0.22, 0.22, 1.0), 0.6),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(20),
+            },
+        )
+        .unwrap();
+
+    // Deputy: slimmer torso + hat + 2 legs + rifle arm.
+    registry
+        .register(
+            EntityKind::Deputy,
+            ObjectModel {
+                key: "deputy",
+                name: "Deputy".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 1.0), (0.95, 0.75, 1.35), 0.6),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 1.85), (0.7, 0.7, 0.24), 0.7),
+                    prim(PrimitiveKind::Capsule, (-0.28, 0.0, 0.0), (0.2, 0.2, 1.0), 0.55),
+                    prim(PrimitiveKind::Capsule, (0.28, 0.0, 0.0), (0.2, 0.2, 1.0), 0.55),
+                    prim(PrimitiveKind::Box, (0.6, 0.0, 1.0), (0.9, 0.12, 0.12), 0.3),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(20),
+            },
+        )
+        .unwrap();
+
+    // Outlaw: dark duster + hat + 2 legs + bandana knot.
+    registry
+        .register(
+            EntityKind::Outlaw,
+            ObjectModel {
+                key: "outlaw",
+                name: "Outlaw".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 1.0), (1.05, 0.8, 1.5), 0.35),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 1.95), (0.72, 0.72, 0.26), 0.3),
+                    prim(PrimitiveKind::Ellipsoid, (0.0, -0.35, 1.55), (0.3, 0.12, 0.25), 0.8),
+                    prim(PrimitiveKind::Capsule, (-0.28, 0.0, 0.0), (0.2, 0.2, 1.0), 0.3),
+                    prim(PrimitiveKind::Capsule, (0.28, 0.0, 0.0), (0.2, 0.2, 1.0), 0.3),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(20),
+            },
+        )
+        .unwrap();
+
+    // Loot: money bag + cinch + 2 coin stacks + clasp.
+    registry
+        .register(
+            EntityKind::Loot,
+            ObjectModel {
+                key: "loot",
+                name: "Loot".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.35), (0.7, 0.7, 0.7), 1.0),
+                    prim(PrimitiveKind::Ellipsoid, (0.0, 0.0, 0.75), (0.55, 0.55, 0.35), 1.0),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.78), (0.3, 0.3, 0.12), 0.6),
+                    prim(PrimitiveKind::Cylinder, (0.55, 0.35, 0.1), (0.18, 0.18, 0.2), 0.95),
+                    prim(PrimitiveKind::Cylinder, (-0.5, -0.3, 0.08), (0.16, 0.16, 0.16), 0.95),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(5),
+            },
+        )
+        .unwrap();
+
+    // Horse: body capsule + neck + head + 4 legs.
+    registry
+        .register(
+            EntityKind::Horse,
+            ObjectModel {
+                key: "horse",
+                name: "Horse".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Capsule, (0.0, 0.0, 1.1), (0.55, 0.9, 0.55), 0.55),
+                    prim(PrimitiveKind::Box, (0.0, 0.85, 1.5), (0.3, 0.7, 0.9), 0.5),
+                    prim(PrimitiveKind::Box, (0.0, 1.25, 1.85), (0.26, 0.5, 0.35), 0.5),
+                    prim(PrimitiveKind::Capsule, (-0.35, -0.6, 0.0), (0.13, 0.13, 1.0), 0.5),
+                    prim(PrimitiveKind::Capsule, (0.35, -0.6, 0.0), (0.13, 0.13, 1.0), 0.5),
+                    prim(PrimitiveKind::Capsule, (-0.35, 0.6, 0.0), (0.13, 0.13, 1.0), 0.5),
+                    prim(PrimitiveKind::Capsule, (0.35, 0.6, 0.0), (0.13, 0.13, 1.0), 0.5),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(15),
+            },
+        )
+        .unwrap();
+
+    // House: walls + gable roof + chimney + door + window.
+    registry
+        .register(
+            EntityKind::House,
+            ObjectModel {
+                key: "house",
+                name: "House".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 0.0), (3.0, 3.0, 2.4), 0.6),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 2.4), (0.5, 2.1, 3.0), 0.5),
+                    prim(PrimitiveKind::Box, (0.9, 0.9, 2.6), (0.4, 0.4, 1.2), 0.45),
+                    prim(PrimitiveKind::Box, (0.0, -1.53, 0.75), (0.8, 0.12, 1.5), 0.4),
+                    prim(PrimitiveKind::Box, (-0.9, -1.53, 1.6), (0.7, 0.1, 0.6), 0.9),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(25),
+            },
+        )
+        .unwrap();
+
+    // Saloon: false-front box + roof + 2 porch posts + sign board + doors.
+    registry
+        .register(
+            EntityKind::Saloon,
+            ObjectModel {
+                key: "saloon",
+                name: "Saloon".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 0.0), (4.0, 3.0, 2.8), 0.55),
+                    prim(PrimitiveKind::Box, (0.0, -1.7, 2.9), (4.0, 0.3, 1.2), 0.5),
+                    prim(PrimitiveKind::Cylinder, (-1.6, -1.6, 0.0), (0.14, 0.14, 2.6), 0.45),
+                    prim(PrimitiveKind::Cylinder, (1.6, -1.6, 0.0), (0.14, 0.14, 2.6), 0.45),
+                    prim(PrimitiveKind::Box, (0.0, -1.62, 2.2), (1.6, 0.1, 0.6), 0.85),
+                    prim(PrimitiveKind::Box, (0.0, -1.55, 1.0), (1.2, 0.12, 2.0), 0.4),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(25),
+            },
+        )
+        .unwrap();
+
+    // Sheriff office: blockhouse + roof + 2 posts + star sign + barred door.
+    registry
+        .register(
+            EntityKind::SheriffOffice,
+            ObjectModel {
+                key: "sheriff_office",
+                name: "Sheriff Office".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 0.0), (3.2, 3.4, 2.6), 0.55),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 2.6), (0.4, 2.2, 3.2), 0.5),
+                    prim(PrimitiveKind::Box, (0.0, -1.8, 2.75), (2.0, 0.1, 0.5), 0.9),
+                    prim(PrimitiveKind::Ellipsoid, (0.0, -1.8, 2.75), (0.35, 0.12, 0.35), 1.0),
+                    prim(PrimitiveKind::Box, (0.0, -1.72, 0.9), (0.9, 0.1, 1.8), 0.35),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(25),
+            },
+        )
+        .unwrap();
+
+    // Sign: post + board + 2 nails + diagonal brace.
+    registry
+        .register(
+            EntityKind::Sign,
+            ObjectModel {
+                key: "sign",
+                name: "Sign".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.0), (0.12, 0.12, 2.0), 0.45),
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 1.7), (1.6, 0.12, 0.8), 0.7),
+                    prim(PrimitiveKind::Ellipsoid, (-0.55, -0.07, 1.85), (0.07, 0.07, 0.07), 0.9),
+                    prim(PrimitiveKind::Ellipsoid, (0.55, -0.07, 1.85), (0.07, 0.07, 0.07), 0.9),
+                    prim(PrimitiveKind::Box, (0.35, 0.0, 0.9), (0.1, 0.1, 1.1), 0.4),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(5),
+            },
+        )
+        .unwrap();
+
+    // Fence: 2 posts + 2 rails + diagonal brace.
+    registry
+        .register(
+            EntityKind::Fence,
+            ObjectModel {
+                key: "fence",
+                name: "Fence".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Cylinder, (-0.9, 0.0, 0.0), (0.09, 0.09, 1.2), 0.5),
+                    prim(PrimitiveKind::Cylinder, (0.9, 0.0, 0.0), (0.09, 0.09, 1.2), 0.5),
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 1.05), (2.0, 0.08, 0.14), 0.55),
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 0.65), (2.0, 0.08, 0.14), 0.55),
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 0.85), (0.1, 0.08, 0.9), 0.45),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(5),
+            },
+        )
+        .unwrap();
+
+    // Barrel: stave body + 2 hoops + lid + bung.
+    registry
+        .register(
+            EntityKind::Barrel,
+            ObjectModel {
+                key: "barrel",
+                name: "Barrel".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.0), (0.5, 0.5, 1.1), 0.6),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.25), (0.54, 0.54, 0.08), 0.35),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.85), (0.54, 0.54, 0.08), 0.35),
+                    prim(PrimitiveKind::Ellipsoid, (0.0, 0.0, 1.12), (0.5, 0.5, 0.08), 0.65),
+                    prim(PrimitiveKind::Cylinder, (0.25, 0.25, 1.16), (0.08, 0.08, 0.06), 0.4),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(5),
+            },
+        )
+        .unwrap();
+
+    // Crate: box + 4 edge planks.
+    registry
+        .register(
+            EntityKind::Crate,
+            ObjectModel {
+                key: "crate",
+                name: "Crate".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0), 0.65),
+                    prim(PrimitiveKind::Box, (0.0, -0.52, 0.0), (1.04, 0.06, 1.04), 0.55),
+                    prim(PrimitiveKind::Box, (0.0, 0.52, 0.0), (1.04, 0.06, 1.04), 0.55),
+                    prim(PrimitiveKind::Box, (-0.52, 0.0, 0.0), (0.06, 1.04, 1.04), 0.55),
+                    prim(PrimitiveKind::Box, (0.52, 0.0, 0.0), (0.06, 1.04, 1.04), 0.55),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(5),
+            },
+        )
+        .unwrap();
+
+    // Well: stone ring + 2 posts + roof + bucket.
+    registry
+        .register(
+            EntityKind::Well,
+            ObjectModel {
+                key: "well",
+                name: "Well".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.0), (0.8, 0.8, 0.7), 0.5),
+                    prim(PrimitiveKind::Cylinder, (0.0, 0.0, 0.72), (0.55, 0.55, 0.1), 0.25),
+                    prim(PrimitiveKind::Cylinder, (-0.7, 0.0, 0.0), (0.08, 0.08, 1.6), 0.45),
+                    prim(PrimitiveKind::Cylinder, (0.7, 0.0, 0.0), (0.08, 0.08, 1.6), 0.45),
+                    prim(PrimitiveKind::Box, (0.0, 0.0, 1.7), (1.9, 1.0, 0.12), 0.5),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(5),
+            },
+        )
+        .unwrap();
+
+    // Cow: body + head + 2 horns + 4 legs (muzzle as 8th for distinct snout).
+    registry
+        .register(
+            EntityKind::Cow,
+            ObjectModel {
+                key: "cow",
+                name: "Cow".to_string(),
+                primitives: vec![
+                    prim(PrimitiveKind::Ellipsoid, (0.0, 0.0, 0.85), (0.6, 1.0, 0.55), 0.85),
+                    prim(PrimitiveKind::Box, (0.0, 0.95, 1.1), (0.35, 0.45, 0.4), 0.85),
+                    prim(PrimitiveKind::Cone, (-0.16, 0.95, 1.35), (0.08, 0.08, 0.25), 0.7),
+                    prim(PrimitiveKind::Cone, (0.16, 0.95, 1.35), (0.08, 0.08, 0.25), 0.7),
+                    prim(PrimitiveKind::Capsule, (-0.28, -0.55, 0.0), (0.11, 0.11, 0.75), 0.7),
+                    prim(PrimitiveKind::Capsule, (0.28, -0.55, 0.0), (0.11, 0.11, 0.75), 0.7),
+                    prim(PrimitiveKind::Capsule, (-0.28, 0.55, 0.0), (0.11, 0.11, 0.75), 0.7),
+                    prim(PrimitiveKind::Capsule, (0.28, 0.55, 0.0), (0.11, 0.11, 0.75), 0.7),
+                ],
+                bounding_box: BoundingBox::default(),
+                draw_key: DrawKey(8),
+            },
+        )
+        .unwrap();
+
+    registry
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +687,46 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for kind in all {
             assert!(seen.insert(*kind), "duplicate EntityKind in all(): {kind:?}");
+        }
+    }
+
+    /// T-301: every model in the standard registry rasterises to a non-empty
+    /// sprite (headless smoke test of the full content set).
+    #[test]
+    fn every_standard_model_rasterises_to_nonempty_sprite() {
+        let registry = standard_registry();
+        let camera = crate::render::Camera::fixed_isometric();
+        let raster = crate::render::Rasteriser::new(80, 50);
+        for kind in EntityKind::all() {
+            let model = registry.model_for(*kind);
+            assert_ne!(
+                model.key, "placeholder",
+                "entity kind {kind:?} has no registered model"
+            );
+            let sprite = raster.render(model, &camera);
+            assert!(
+                !sprite.cells.is_empty() && sprite.width > 0 && sprite.height > 0,
+                "model {} rasterised to an empty sprite",
+                model.key
+            );
+        }
+    }
+
+    /// T-301: standard_registry registers exactly the 21 kinds with >= 5
+    /// primitives each (complements the game.rs-side assertions).
+    #[test]
+    fn standard_registry_is_complete() {
+        let registry = standard_registry();
+        let all = EntityKind::all();
+        assert_eq!(all.len(), 21);
+        for kind in all {
+            assert!(registry.contains(*kind), "{kind:?} not registered");
+            let model = registry.model_for(*kind);
+            assert!(
+                model.primitives.len() >= 5,
+                "model for {kind:?} has only {} primitives",
+                model.primitives.len()
+            );
         }
     }
 }

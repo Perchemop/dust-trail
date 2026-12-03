@@ -199,7 +199,7 @@ impl Game {
         use crate::render::{composite_sprite, EntityKind, Rasteriser};
 
         // Build or reuse model registry
-        let registry = Self::build_model_registry();
+        let registry = crate::render::standard_registry();
 
         // Create rasteriser with fixed camera and time-of-day light
         let camera = Camera::fixed_isometric();
@@ -230,15 +230,24 @@ impl Game {
             }
         }
 
-        // Render terrain tiles as flat sprites (back-to-front by screen depth)
+        // Render terrain tiles (T-301): flat ground-level tiles stay as glyph
+        // sprites; prop/terrain-object tiles (trees, buildings, props) route
+        // through the 3D sprite path below, depth-sorted with entities.
+        // Water remains a flat tile by design (documented out of the 3D path).
         let mut tile_sprites: Vec<(Sprite, i32, i32)> = Vec::new();
+        let mut prop_tiles: Vec<(EntityKind, i32, i32)> = Vec::new();
         for y in 0..self.world.height {
             for x in 0..self.world.width {
                 let wy = y as usize;
                 let wx = x as usize;
                 let tile = self.world.tiles[wy][wx];
-                let sprite = tile.to_sprite(&camera);
-                tile_sprites.push((sprite, x, y));
+                match prop_tile_entity_kind(tile) {
+                    Some(kind) => prop_tiles.push((kind, x as i32, y as i32)),
+                    None => {
+                        let sprite = tile.to_sprite(&camera);
+                        tile_sprites.push((sprite, x, y));
+                    }
+                }
             }
         }
         // Sort back-to-front by screen depth
@@ -256,6 +265,24 @@ impl Game {
 
         // Collect entity sprites with their screen positions and depths
         let mut entity_sprites: Vec<(Sprite, i32, i32, f32)> = Vec::new();
+
+        // Prop tiles go through the same 3D sprite path as entities.
+        for (kind, wx, wy) in prop_tiles {
+            let model = registry.model_for(kind);
+            let sprite = self.get_or_render_sprite(model, &raster, &camera);
+            let depth = camera.screen_depth(wx, wy, 0);
+            entity_sprites.push((sprite, wx, wy, depth));
+        }
+
+        // Cows (v2.1.0 world props) render as entities.
+        for pos in &self.world.cows {
+            if self.world.in_bounds(*pos) {
+                let model = registry.model_for(EntityKind::Cow);
+                let sprite = self.get_or_render_sprite(model, &raster, &camera);
+                let depth = camera.screen_depth(pos.x, pos.y, pos.z);
+                entity_sprites.push((sprite, pos.x, pos.y, depth));
+            }
+        }
 
         // Collect item data first - use explicit for-loop to avoid borrow checker
         // conflict with later self.get_or_render_sprite() calls.
@@ -337,6 +364,31 @@ impl Game {
         frame
     }
 
+    /// Map a tile to the entity kind that renders it in 3D (T-301).
+    /// `None` = flat terrain tile rendered as a glyph (Ground, Wall, Water,
+    /// Door, and legacy item markers). Water stays flat by design.
+    #[cfg(feature = "gui")]
+    fn prop_tile_entity_kind(tile: TileType) -> Option<crate::render::EntityKind> {
+        use crate::render::EntityKind;
+        match tile {
+            TileType::Tree => Some(EntityKind::Tree),
+            TileType::Building => Some(EntityKind::for_legacy_building()),
+            TileType::Barn => Some(EntityKind::Barn),
+            TileType::House => Some(EntityKind::House),
+            TileType::Saloon => Some(EntityKind::Saloon),
+            TileType::SheriffOffice => Some(EntityKind::SheriffOffice),
+            TileType::Shrub => Some(EntityKind::Shrub),
+            TileType::Cactus => Some(EntityKind::Cactus),
+            TileType::Rock => Some(EntityKind::Rock),
+            TileType::Sign => Some(EntityKind::Sign),
+            TileType::Fence => Some(EntityKind::Fence),
+            TileType::Barrel => Some(EntityKind::Barrel),
+            TileType::Crate => Some(EntityKind::Crate),
+            TileType::Well => Some(EntityKind::Well),
+            TileType::Ground | TileType::Wall | TileType::Water | TileType::Door | TileType::Loot | TileType::Horse => None,
+        }
+    }
+
     #[cfg(feature = "gui")]
     fn get_or_render_sprite(&mut self, model: &crate::render::ObjectModel, raster: &crate::render::Rasteriser, camera: &crate::render::Camera) -> crate::render::Sprite {
         let light_dir = self.world.time_of_day.light_dir_normalized();
@@ -359,549 +411,6 @@ impl Game {
         sprite
     }
 
-    /// Build the model registry with all entity kinds.
-    #[cfg(feature = "gui")]
-    fn build_model_registry() -> crate::render::ModelRegistry {
-        use crate::render::{EntityKind, Material, ModelRegistry, ObjectModel, Primitive, PrimitiveKind, Transform, DrawKey, BoundingBox};
-
-        let mut registry = ModelRegistry::new();
-
-        // Tree: trunk (Cone) + canopy (Ellipsoid)
-        let tree = ObjectModel {
-            key: "tree_oak",
-            name: "Oak Tree".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Cone,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (2.0, 2.0, 4.0) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Ellipsoid,
-                    transform: Transform { translation: (0.0, 0.0, 4.0), rotation: (0.0, 0.0, 0.0), scale: (3.0, 3.0, 2.0) },
-                    material: Material { albedo: 0.7, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(10),
-        };
-        registry.register(EntityKind::Tree, tree).unwrap();
-
-        // Shrub: small Ellipsoid
-        let shrub = ObjectModel {
-            key: "shrub",
-            name: "Shrub".to_string(),
-            primitives: vec![Primitive {
-                kind: PrimitiveKind::Ellipsoid,
-                transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.5, 1.5, 1.0) },
-                material: Material { albedo: 0.6, shade_side: true },
-            }],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(5),
-        };
-        registry.register(EntityKind::Shrub, shrub).unwrap();
-
-        // Cactus: tall Box
-        let cactus = ObjectModel {
-            key: "cactus",
-            name: "Cactus".to_string(),
-            primitives: vec![Primitive {
-                kind: PrimitiveKind::Box,
-                transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 3.0) },
-                material: Material { albedo: 0.5, shade_side: true },
-            }],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(5),
-        };
-        registry.register(EntityKind::Cactus, cactus).unwrap();
-
-        // Rock: small Box
-        let rock = ObjectModel {
-            key: "rock",
-            name: "Rock".to_string(),
-            primitives: vec![Primitive {
-                kind: PrimitiveKind::Box,
-                transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 0.5) },
-                material: Material { albedo: 0.4, shade_side: true },
-            }],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(2),
-        };
-        registry.register(EntityKind::Rock, rock).unwrap();
-
-        // Water: flat Ellipsoid
-        let water = ObjectModel {
-            key: "water",
-            name: "Water".to_string(),
-            primitives: vec![Primitive {
-                kind: PrimitiveKind::Ellipsoid,
-                transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (2.0, 2.0, 0.2) },
-                material: Material { albedo: 0.8, shade_side: false },
-            }],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(1),
-        };
-        registry.register(EntityKind::Water, water).unwrap();
-
-        // Barn: Box building
-        let barn = ObjectModel {
-            key: "barn",
-            name: "Barn".to_string(),
-            primitives: vec![Primitive {
-                kind: PrimitiveKind::Box,
-                transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (4.0, 3.0, 3.0) },
-                material: Material { albedo: 0.5, shade_side: true },
-            }],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(15),
-        };
-        registry.register(EntityKind::Barn, barn).unwrap();
-
-        // Player: Box torso + Cylinder hat
-        let player = ObjectModel {
-            key: "player",
-            name: "Player".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.8, 1.5) },
-                    material: Material { albedo: 0.9, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (0.8, 0.8, 0.3) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(20),
-        };
-        registry.register(EntityKind::Player, player).unwrap();
-
-        // Sheriff
-        let sheriff = ObjectModel {
-            key: "sheriff",
-            name: "Sheriff".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.8, 1.5) },
-                    material: Material { albedo: 0.7, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (0.8, 0.8, 0.3) },
-                    material: Material { albedo: 0.8, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(20),
-        };
-        registry.register(EntityKind::Sheriff, sheriff).unwrap();
-
-        // Deputy
-        let deputy = ObjectModel {
-            key: "deputy",
-            name: "Deputy".to_string(),
-            primitives: vec![Primitive {
-                kind: PrimitiveKind::Box,
-                transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.8, 1.5) },
-                material: Material { albedo: 0.6, shade_side: true },
-            }],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(20),
-        };
-        registry.register(EntityKind::Deputy, deputy).unwrap();
-
-        // Outlaw
-        let outlaw = ObjectModel {
-            key: "outlaw",
-            name: "Outlaw".to_string(),
-            primitives: vec![Primitive {
-                kind: PrimitiveKind::Box,
-                transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.8, 1.5) },
-                material: Material { albedo: 0.5, shade_side: true },
-            }],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(20),
-        };
-        registry.register(EntityKind::Outlaw, outlaw).unwrap();
-
-        // Loot: Cylinder (coin bag)
-        let loot = ObjectModel {
-            key: "loot",
-            name: "Loot".to_string(),
-            primitives: vec![Primitive {
-                kind: PrimitiveKind::Cylinder,
-                transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.8, 0.8, 0.5) },
-                material: Material { albedo: 1.0, shade_side: true },
-            }],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(5),
-        };
-        registry.register(EntityKind::Loot, loot).unwrap();
-
-        // Horse: Box body + Cylinder legs
-        let horse = ObjectModel {
-            key: "horse",
-            name: "Horse".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (2.0, 1.0, 1.2) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (-0.8, -0.4, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.0) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.8, -0.4, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.0) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (-0.8, 0.4, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.0) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.8, 0.4, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.0) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(15),
-        };
-        registry.register(EntityKind::Horse, horse).unwrap();
-
-        // House: Box building with roof
-        let house = ObjectModel {
-            key: "house",
-            name: "House".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (3.0, 3.0, 3.0) },
-                    material: Material { albedo: 0.7, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Ellipsoid,
-                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (1.5, 1.5, 1.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 3.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.5, 1.0) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, -1.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.5) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(25),
-        };
-        registry.register(EntityKind::House, house).unwrap();
-
-        // Saloon: similar to house with distinctive features
-        let saloon = ObjectModel {
-            key: "saloon",
-            name: "Saloon".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (4.0, 3.0, 3.0) },
-                    material: Material { albedo: 0.8, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Ellipsoid,
-                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (1.5, 1.5, 1.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 3.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.5, 1.0) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, -1.0, 0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.5) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(25),
-        };
-        registry.register(EntityKind::Saloon, saloon).unwrap();
-
-        // Sheriff office: distinctive building
-        let sheriff_office = ObjectModel {
-            key: "sheriff_office",
-            name: "Sheriff Office".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (3.0, 4.0, 3.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Ellipsoid,
-                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (1.2, 1.2, 1.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 3.0), rotation: (0.0, 0.0, 0.0), scale: (0.4, 0.4, 1.0) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, -1.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 1.5) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(25),
-        };
-        registry.register(EntityKind::SheriffOffice, sheriff_office).unwrap();
-
-        // Sign: post + board
-        let sign = ObjectModel {
-            key: "sign",
-            name: "Sign".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.2, 2.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.5, 0.0), rotation: (0.0, 0.0, 0.0), scale: (1.0, 0.5, 0.2) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Ellipsoid,
-                    transform: Transform { translation: (0.0, 1.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 0.3) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, -0.5, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.2, 1.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.5), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.2, 0.2) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(5),
-        };
-        registry.register(EntityKind::Sign, sign).unwrap();
-
-        // Fence: posts + rails
-        let fence = ObjectModel {
-            key: "fence",
-            name: "Fence".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (-1.5, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (0.1, 0.1, 2.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (1.5, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (0.1, 0.1, 2.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (-1.5, 0.0, -1.5), rotation: (0.0, 0.0, 0.0), scale: (0.1, 0.1, 2.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (1.5, 0.0, -1.5), rotation: (0.0, 0.0, 0.0), scale: (0.1, 0.1, 2.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.2, 0.2) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 2.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.2, 0.2) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(5),
-        };
-        registry.register(EntityKind::Fence, fence).unwrap();
-
-        // Barrel: staves + hoops
-        let barrel = ObjectModel {
-            key: "barrel",
-            name: "Barrel".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.8, 0.8, 1.5) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 1.5), rotation: (0.0, 0.0, 0.0), scale: (0.7, 0.7, 0.3) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, -1.5), rotation: (0.0, 0.0, 0.0), scale: (0.7, 0.7, 0.3) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.2, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.1, 0.3) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, -0.2, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.1, 0.3) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.3, 0.3) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(5),
-        };
-        registry.register(EntityKind::Barrel, barrel).unwrap();
-
-        // Crate: 6-faced box
-        let crate_model = ObjectModel {
-            key: "crate",
-            name: "Crate".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.5, 0.0, 0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (-0.5, 0.0, 0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.5, 0.0, -0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (-0.5, 0.0, -0.5), rotation: (0.0, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.5, 0.0, 0.5), rotation: (std::f32::consts::PI, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (-0.5, 0.0, 0.5), rotation: (std::f32::consts::PI, 0.0, 0.0), scale: (1.0, 1.0, 1.0) },
-                    material: Material { albedo: 0.6, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(5),
-        };
-        registry.register(EntityKind::Crate, crate_model).unwrap();
-
-        // Well: shaft + bucket + crank
-        let well = ObjectModel {
-            key: "well",
-            name: "Well".to_string(),
-            primitives: vec![
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 3.0) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, -0.5, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.5, 0.5, 0.5) },
-                    material: Material { albedo: 0.5, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.2, 0.5) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Box,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.3, 0.3, 0.3) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-                Primitive {
-                    kind: PrimitiveKind::Cylinder,
-                    transform: Transform { translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0), scale: (0.2, 0.2, 1.0) },
-                    material: Material { albedo: 0.4, shade_side: true },
-                },
-            ],
-                
-bounding_box: BoundingBox::default(),
-            draw_key: DrawKey(5),
-        };
-        registry.register(EntityKind::Well, well).unwrap();
-
-        registry
-    }
 
     /// Flat rendering fallback for non-gui builds (headless tests).
     #[allow(dead_code)]
@@ -1499,7 +1008,7 @@ mod tests {
     /// (v2.1.0 "full 3D content set" bar).
     #[test]
     fn every_entity_kind_model_has_at_least_five_primitives() {
-        let registry = Game::build_model_registry();
+        let registry = crate::render::standard_registry();
         for kind in crate::render::EntityKind::all() {
             let model = registry.model_for(*kind);
             assert!(
@@ -1515,7 +1024,7 @@ mod tests {
     /// placeholder fallbacks in the shipped content set).
     #[test]
     fn all_entity_kinds_are_registered_in_the_model_registry() {
-        let registry = Game::build_model_registry();
+        let registry = crate::render::standard_registry();
         for kind in crate::render::EntityKind::all() {
             let model = registry.model_for(*kind);
             assert_ne!(
