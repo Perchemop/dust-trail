@@ -1,6 +1,6 @@
 //! ObjectModel and ModelRegistry: maps game entity kinds to 3D models.
 
-use crate::render::animation::{AnimKey, Animation, AnimFrame, LoopMode, PrimitiveDelta};
+use crate::render::animation::{AnimKey, Animation, AnimFrame, LoopMode, PrimitiveDelta, AnimationController};
 use crate::render::primitive::{Material, Primitive, PrimitiveKind, Transform};
 use std::collections::HashMap;
 
@@ -521,6 +521,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(25),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -542,6 +543,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(25),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -562,6 +564,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(25),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
