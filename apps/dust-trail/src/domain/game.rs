@@ -242,7 +242,7 @@ impl Game {
                 let wx = x as usize;
                 let tile = self.world.tiles[wy][wx];
                 match Self::prop_tile_entity_kind(tile) {
-                    Some(kind) => prop_tiles.push((kind, x as i32, y as i32)),
+                    Some(kind) => prop_tiles.push((kind, x, y)),
                     None => {
                         let sprite = tile.to_sprite(&camera);
                         tile_sprites.push((sprite, x, y));
