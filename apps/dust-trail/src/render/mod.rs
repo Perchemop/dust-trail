@@ -23,4 +23,4 @@ pub use sprite::Sprite;
 pub use composite::composite_sprite;
 pub use cache::{SpriteCache, CacheKey, LightState, Orientation};
 pub use camera::Camera;
-pub use animation::{AnimKey, Animation, AnimFrame, PrimitiveDelta, LoopMode, AnimationController};
+pub use animation::{AnimKey, Animation, AnimFrame, PrimitiveDelta, LoopMode, AnimationController, frame_content_hash};

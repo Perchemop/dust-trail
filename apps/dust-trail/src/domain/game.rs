@@ -17,10 +17,11 @@ use crate::domain::world::{
 };
 use rand::rngs::StdRng;
 use rand::{seq::SliceRandom, SeedableRng};
+use std::collections::HashMap;
 use std::path::Path;
 
 #[cfg(feature = "gui")]
-use crate::render::{Camera, Sprite, SpriteCache};
+use crate::render::{AnimKey, AnimationController, Camera, EntityKind, Sprite, SpriteCache};
 
 /// A movement direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +81,16 @@ pub struct Game {
     #[cfg(feature = "gui")]
     #[serde(skip, default)]
     cache_dirty: bool,
+    /// Per-entity animation controllers (Walk/Idle state machine). Keyed by
+    /// entity kind so all sprites of the same kind share an animation cycle.
+    #[cfg(feature = "gui")]
+    #[serde(skip)]
+    animation_controllers: HashMap<EntityKind, AnimationController>,
+    /// Previous world position of each animated entity kind (used to detect
+    /// movement for the idle→walk state machine).
+    #[cfg(feature = "gui")]
+    #[serde(skip)]
+    prev_entity_positions: HashMap<EntityKind, (i32, i32, i32)>,
 }
 
 #[cfg(feature = "sound")]
@@ -129,6 +140,10 @@ impl Game {
             sprite_cache: SpriteCache::new(256),
             #[cfg(feature = "gui")]
             cache_dirty: false,
+            #[cfg(feature = "gui")]
+            animation_controllers: HashMap::new(),
+            #[cfg(feature = "gui")]
+            prev_entity_positions: HashMap::new(),
         }
     }
 
@@ -152,6 +167,10 @@ impl Game {
             sprite_cache: SpriteCache::new(256),
             #[cfg(feature = "gui")]
             cache_dirty: false,
+            #[cfg(feature = "gui")]
+            animation_controllers: HashMap::new(),
+            #[cfg(feature = "gui")]
+            prev_entity_positions: HashMap::new(),
         }
     }
 
@@ -176,6 +195,10 @@ impl Game {
             sprite_cache: SpriteCache::new(256),
             #[cfg(feature = "gui")]
             cache_dirty: false,
+            #[cfg(feature = "gui")]
+            animation_controllers: HashMap::new(),
+            #[cfg(feature = "gui")]
+            prev_entity_positions: HashMap::new(),
         }
     }
 
@@ -200,6 +223,9 @@ impl Game {
 
         // Build or reuse model registry
         let registry = crate::render::standard_registry();
+
+        // Tick all animation controllers once per frame (idle→walk state machine).
+        self.tick_animations(&registry);
 
         // Create rasteriser with fixed camera and time-of-day light
         let camera = Camera::fixed_isometric();
@@ -269,7 +295,12 @@ impl Game {
         // Prop tiles go through the same 3D sprite path as entities.
         for (kind, wx, wy) in prop_tiles {
             let model = registry.model_for(kind);
-            let sprite = self.get_or_render_sprite(model, &raster, &camera);
+            let anim_frame = self.animation_controllers.get(&kind).and_then(|ctrl| {
+                let key = ctrl.current_animation().unwrap_or(AnimKey::Idle);
+                let anim = registry.model_for(kind).animations.get(&key).cloned().unwrap_or_default();
+                ctrl.current_frame(&anim).cloned()
+            });
+            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
             let depth = camera.screen_depth(wx, wy, 0);
             entity_sprites.push((sprite, wx, wy, depth));
         }
@@ -285,7 +316,12 @@ impl Game {
             .collect();
         for (cx, cy, cz) in cow_positions {
             let model = registry.model_for(EntityKind::Cow);
-            let sprite = self.get_or_render_sprite(model, &raster, &camera);
+            let anim_frame = self.animation_controllers.get(&EntityKind::Cow).and_then(|ctrl| {
+                let key = ctrl.current_animation().unwrap_or(AnimKey::Idle);
+                let anim = registry.model_for(EntityKind::Cow).animations.get(&key).cloned().unwrap_or_default();
+                ctrl.current_frame(&anim).cloned()
+            });
+            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
             let depth = camera.screen_depth(cx, cy, cz);
             entity_sprites.push((sprite, cx, cy, depth));
         }
@@ -339,20 +375,35 @@ impl Game {
         // Items
         for (kind, wx, wy, depth) in item_data {
             let model = registry.model_for(kind);
-            let sprite = self.get_or_render_sprite(model, &raster, &camera);
+            let anim_frame = self.animation_controllers.get(&kind).and_then(|ctrl| {
+                let key = ctrl.current_animation().unwrap_or(AnimKey::Idle);
+                let anim = registry.model_for(kind).animations.get(&key).cloned().unwrap_or_default();
+                ctrl.current_frame(&anim).cloned()
+            });
+            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
             entity_sprites.push((sprite, wx, wy, depth));
         }
 
         // NPCs
         for (kind, wx, wy, depth) in npc_data {
             let model = registry.model_for(kind);
-            let sprite = self.get_or_render_sprite(model, &raster, &camera);
+            let anim_frame = self.animation_controllers.get(&kind).and_then(|ctrl| {
+                let key = ctrl.current_animation().unwrap_or(AnimKey::Idle);
+                let anim = registry.model_for(kind).animations.get(&key).cloned().unwrap_or_default();
+                ctrl.current_frame(&anim).cloned()
+            });
+            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
             entity_sprites.push((sprite, wx, wy, depth));
         }
 
         // Player
         let player_model = registry.model_for(EntityKind::Player);
-        let player_sprite = self.get_or_render_sprite(player_model, &raster, &camera);
+        let anim_frame = self.animation_controllers.get(&EntityKind::Player).and_then(|ctrl| {
+            let key = ctrl.current_animation().unwrap_or(AnimKey::Idle);
+            let anim = registry.model_for(EntityKind::Player).animations.get(&key).cloned().unwrap_or_default();
+            ctrl.current_frame(&anim).cloned()
+        });
+        let player_sprite = self.get_or_render_sprite(player_model, anim_frame.as_ref(), &raster, &camera);
         let player_depth = camera.screen_depth(self.player.pos.x, self.player.pos.y, self.player.pos.z);
         entity_sprites.push((player_sprite, self.player.pos.x, self.player.pos.y, player_depth));
 
@@ -396,15 +447,17 @@ impl Game {
     }
 
     #[cfg(feature = "gui")]
-    fn get_or_render_sprite(&mut self, model: &crate::render::ObjectModel, raster: &crate::render::Rasteriser, camera: &crate::render::Camera) -> crate::render::Sprite {
+    fn get_or_render_sprite(&mut self, model: &crate::render::ObjectModel, anim_frame: Option<&crate::render::AnimFrame>, raster: &crate::render::Rasteriser, camera: &crate::render::Camera) -> crate::render::Sprite {
         let light_dir = self.world.time_of_day.light_dir_normalized();
         let light_intensity = self.world.time_of_day.light_intensity();
         let light_state = crate::render::LightState::from_light(light_dir, light_intensity);
+        let animation_frame = anim_frame.map(crate::render::frame_content_hash).unwrap_or(0);
         let cache_key = crate::render::CacheKey {
             model_key: model.key,
             light_state,
             size: (80, 50),
             orientation: crate::render::Orientation::Isometric,
+            animation_frame,
         };
 
         if let Some(sprite) = self.sprite_cache.get(&cache_key) {
@@ -412,9 +465,89 @@ impl Game {
         }
 
         // Cache miss: render and store
-        let sprite = raster.render(model, camera);
+        let sprite = raster.render(model, camera, anim_frame);
         self.sprite_cache.insert(cache_key, sprite.clone());
         sprite
+    }
+
+    /// Tick all animation controllers once per frame, running the idle→walk
+    /// state machine based on entity movement. Must be called before rendering
+    /// each frame so controllers advance exactly one tick per frame.
+    #[cfg(feature = "gui")]
+    fn tick_animations(&mut self, registry: &crate::render::ModelRegistry) {
+        // Collect current positions for each animated entity kind.
+        let mut current_positions: HashMap<EntityKind, (i32, i32, i32)> = HashMap::new();
+
+        // Player
+        current_positions.insert(
+            EntityKind::Player,
+            (self.player.pos.x, self.player.pos.y, self.player.pos.z),
+        );
+
+        // NPCs (first position wins per kind; deputies share one controller)
+        for npc in &self.world.npcs {
+            let kind = match npc.kind {
+                crate::domain::world::NpcKind::Sheriff => EntityKind::Sheriff,
+                crate::domain::world::NpcKind::Deputy => EntityKind::Deputy,
+                crate::domain::world::NpcKind::Outlaw => EntityKind::Outlaw,
+            };
+            current_positions
+                .entry(kind)
+                .or_insert((npc.pos.x, npc.pos.y, npc.pos.z));
+        }
+
+        // Cows
+        if let Some(cow) = self.world.cows.first() {
+            current_positions.insert(EntityKind::Cow, (cow.x, cow.y, cow.z));
+        }
+
+        // Items (not yet collected)
+        for item in &self.world.items {
+            if !item.collected {
+                let kind = match item.kind {
+                    crate::domain::world::ItemKind::Horse => EntityKind::Horse,
+                    crate::domain::world::ItemKind::Loot => EntityKind::Loot,
+                };
+                current_positions
+                    .entry(kind)
+                    .or_insert((item.pos.x, item.pos.y, item.pos.z));
+            }
+        }
+
+        // Determine walk/idle for each kind and tick its controller.
+        for (&kind, &pos) in &current_positions {
+            let prev = self.prev_entity_positions.get(&kind);
+            let is_moving = prev.map_or(true, |&p| p != pos);
+            let anim_key = if is_moving {
+                AnimKey::Walk
+            } else {
+                AnimKey::Idle
+            };
+
+            let controller = self
+                .animation_controllers
+                .entry(kind)
+                .or_insert_with(AnimationController::new);
+
+            // Only set animation when the key changes (resets frame index/timer).
+            if controller.current_animation() != Some(anim_key) {
+                let model = registry.model_for(kind);
+                controller.set_animation(anim_key, model);
+            }
+
+            // Tick the controller with its current animation.
+            let current_key = controller.current_animation().unwrap_or(AnimKey::Idle);
+            let anim = registry
+                .model_for(kind)
+                .animations
+                .get(&current_key)
+                .cloned()
+                .unwrap_or_default();
+            controller.tick_with_animation(&anim);
+        }
+
+        // Remember positions for next frame's movement detection.
+        self.prev_entity_positions = current_positions;
     }
 
 

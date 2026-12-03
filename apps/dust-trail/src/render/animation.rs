@@ -267,6 +267,11 @@ impl AnimationController {
             .collect()
     }
 
+    /// Get current animation key, or None if no animation is active.
+    pub fn current_animation(&self) -> Option<AnimKey> {
+        self.current_anim
+    }
+
     /// Get current frame index (for debugging/tests).
     pub fn frame_index(&self) -> usize {
         self.frame_index
@@ -284,6 +289,26 @@ impl AnimationController {
         self.frame_timer = 0;
         self.ping_pong_direction = 1;
     }
+}
+
+/// Compute a content hash of an animation frame's primitive deltas.
+/// Used as `CacheKey.animation_frame` so identical frames share cache entries.
+pub fn frame_content_hash(frame: &AnimFrame) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    for delta in &frame.primitive_deltas {
+        delta.translation.0.to_bits().hash(&mut hasher);
+        delta.translation.1.to_bits().hash(&mut hasher);
+        delta.translation.2.to_bits().hash(&mut hasher);
+        delta.rotation.0.to_bits().hash(&mut hasher);
+        delta.rotation.1.to_bits().hash(&mut hasher);
+        delta.rotation.2.to_bits().hash(&mut hasher);
+        delta.scale.0.to_bits().hash(&mut hasher);
+        delta.scale.1.to_bits().hash(&mut hasher);
+        delta.scale.2.to_bits().hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 impl Default for AnimationController {
