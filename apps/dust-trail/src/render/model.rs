@@ -43,7 +43,7 @@ impl ObjectModel {
     pub fn animated_primitives(&self, controller: &AnimationController) -> Vec<Primitive> {
         let base_primitives = self.primitives.clone();
 
-        if let Some(current_anim) = controller.current_anim {
+        if let Some(current_anim) = controller.current_animation() {
             if let Some(animation) = self.animations.get(&current_anim) {
                 if !animation.is_empty() {
                     if let Some(frame) = controller.current_frame(animation) {

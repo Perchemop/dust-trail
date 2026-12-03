@@ -4,7 +4,6 @@
 //! via fixed-point frame timing (integer ticks per frame).
 
 use crate::render::model::ObjectModel;
-use std::collections::HashMap;
 
 /// Animation key identifying which animation to play for an entity kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -159,7 +158,7 @@ impl AnimationController {
     }
 
     /// Advance frame index according to loop mode.
-    fn advance_frame(&mut self, loop_mode: LoopMode) {
+    fn advance_frame(&mut self, _loop_mode: LoopMode) {
         // We need the animation to know frame count
         // This will be called with the animation from the model
         // For now, assume frame_count is available
@@ -214,7 +213,7 @@ impl AnimationController {
     }
 
     /// Get the current animation frame, or None if no animation active.
-    pub fn current_frame(&self, animation: &Animation) -> Option<&AnimFrame> {
+    pub fn current_frame<'a>(&self, animation: &'a Animation) -> Option<&'a AnimFrame> {
         if self.current_anim.is_none() || animation.is_empty() {
             return None;
         }
