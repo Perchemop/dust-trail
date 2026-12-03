@@ -17,7 +17,7 @@ verification), per guide §6.2.
 | v1.3.0 — UI Polish & Item System | 2026-11 | 100% | Released |
 | v1.4.0 — Item System | 2026-11 | 100% | Released |
 | v1.5.0 — Smarter AI & Inventory UI | 2026-11 | 100% | Released |
-| v2.0.0 — GUI-only 3D ASCII + turn-based day/night | 2026-12 | 100% | Released (PR #52, CI run `46622418623`) |
+| v2.0.0 — GUI-only 3D ASCII + turn-based day/night | 2026-12 | 100% | Released (PR #52, CI run `47074903357`) |
 | v2.1.0 — Full 3D content + signed installers + debug camera | 2027-Q1 | 0% | Planned |
 
 ## v0.1.0 (complete — superseded by v0.2.0)
