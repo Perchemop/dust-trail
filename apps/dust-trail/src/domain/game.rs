@@ -274,14 +274,20 @@ impl Game {
             entity_sprites.push((sprite, wx, wy, depth));
         }
 
-        // Cows (v2.1.0 world props) render as entities.
-        for pos in &self.world.cows {
-            if self.world.in_bounds(*pos) {
-                let model = registry.model_for(EntityKind::Cow);
-                let sprite = self.get_or_render_sprite(model, &raster, &camera);
-                let depth = camera.screen_depth(pos.x, pos.y, pos.z);
-                entity_sprites.push((sprite, pos.x, pos.y, depth));
-            }
+        // Cows (v2.1.0 world props) render as entities. Collect positions
+        // first (two-phase borrow, same pattern as items below).
+        let cow_positions: Vec<(i32, i32, i32)> = self
+            .world
+            .cows
+            .iter()
+            .filter(|pos| self.world.in_bounds(**pos))
+            .map(|pos| (pos.x, pos.y, pos.z))
+            .collect();
+        for (cx, cy, cz) in cow_positions {
+            let model = registry.model_for(EntityKind::Cow);
+            let sprite = self.get_or_render_sprite(model, &raster, &camera);
+            let depth = camera.screen_depth(cx, cy, cz);
+            entity_sprites.push((sprite, cx, cy, depth));
         }
 
         // Collect item data first - use explicit for-loop to avoid borrow checker
