@@ -128,16 +128,16 @@ impl AnimationController {
     /// advance frame index according to loop mode.
     pub fn tick(&mut self) {
         if self.current_anim.is_none() {
-            return; // No animation active
+            // No animation active
+        } else {
+            // Get the animation to know frame_duration and loop_mode
+            // We can't access model here, so we assume caller will manage
+            // frame advances. The controller just tracks timer and index.
+            // Actually, frame_duration and loop_mode are per-animation, so
+            // we need to store them or the caller must call with those params.
+            // Let's store the active animation's config.
+            // This is a design issue - the controller needs frame_duration and loop_mode.
         }
-
-        // Get the animation to know frame_duration and loop_mode
-        // We can't access model here, so we assume caller will manage
-        // frame advances. The controller just tracks timer and index.
-        // Actually, frame_duration and loop_mode are per-animation, so
-        // we need to store them or the caller must call with those params.
-        // Let's store the active animation's config.
-        // This is a design issue - the controller needs frame_duration and loop_mode.
     }
 
     /// Advance the frame timer with explicit frame_duration and loop_mode.
