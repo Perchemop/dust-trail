@@ -173,7 +173,7 @@ impl AnimationController {
 
         self.frame_timer = self.frame_timer.saturating_add(1);
 
-        if self.frame_timer >= animation.frame_duration {
+        if self.frame_timer > animation.frame_duration {
             self.frame_timer = 0;
             self.advance_frame_with_animation(animation);
             return true;
@@ -419,17 +419,27 @@ mod tests {
         assert_eq!(ctrl.frame_timer, 1);
         assert_eq!(ctrl.frame_index, 0);
 
-        // Tick 2: timer=0, frame_index=1 (frame advanced)
+        // Tick 2: timer=2, frame_index=0 (not yet advanced, timer not > frame_duration)
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_timer, 2);
+        assert_eq!(ctrl.frame_index, 0);
+
+        // Tick 3: timer=0, frame_index=1 (frame advanced, timer was 3 > 2)
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_timer, 0);
         assert_eq!(ctrl.frame_index, 1);
 
-        // Tick 3: timer=1, frame_index=1
+        // Tick 4: timer=1, frame_index=1
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_timer, 1);
         assert_eq!(ctrl.frame_index, 1);
 
-        // Tick 4: timer=0, frame_index=2
+        // Tick 5: timer=2, frame_index=1
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_timer, 2);
+        assert_eq!(ctrl.frame_index, 1);
+
+        // Tick 6: timer=0, frame_index=2
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_timer, 0);
         assert_eq!(ctrl.frame_index, 2);
