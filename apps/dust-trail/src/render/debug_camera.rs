@@ -6,17 +6,15 @@
 //! the `Projector` trait which both `Camera` (fixed isometric) and
 //! `DebugCamera` implement.
 
-use std::f32::consts::PI;
-
 /// Camera projection mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Projection {
     Isometric,
     Perspective,
 }
 
 /// Debug camera state: yaw/pitch/distance/projection, enabled/disabled.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DebugCamera {
     pub enabled: bool,
     pub yaw_deg: f32,

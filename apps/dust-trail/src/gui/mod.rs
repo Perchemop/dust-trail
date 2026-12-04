@@ -290,7 +290,7 @@ impl Gui {
                         self.debug_drag_last = None;
                     }
                 }
-                egui::Event::PointerMoved { pos, .. } => {
+                egui::Event::PointerMoved(pos) => {
                     if let Some(last) = self.debug_drag_last {
                         let dx = pos.x - last.x;
                         let dy = pos.y - last.y;
