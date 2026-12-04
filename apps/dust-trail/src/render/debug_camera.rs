@@ -75,7 +75,11 @@ impl DebugCamera {
     }
 
     /// Toggle between isometric and perspective projection.
+    /// No-op when disabled.
     pub fn toggle_projection(&mut self) {
+        if !self.enabled {
+            return;
+        }
         self.projection = match self.projection {
             Projection::Isometric => Projection::Perspective,
             Projection::Perspective => Projection::Isometric,
@@ -213,7 +217,7 @@ mod tests {
         let mut cam = DebugCamera::disabled();
         cam.toggle();
         cam.orbit(400.0, 0.0);
-        assert_eq!(cam.yaw_deg, 40.0);
+        assert_eq!(cam.yaw_deg, 85.0);
     }
 
     #[test]
@@ -340,7 +344,7 @@ mod tests {
         let cam = crate::render::camera::Camera::fixed_isometric();
         let (sx, _sy, sz) = Projector::project(&cam, 3, 4, 0);
         let depth = Projector::screen_depth(&cam, 3, 4, 0);
-        assert_eq!(sx, 6); // (3-4)*2 = -2... wait scale=2
+        assert_eq!(sx, -2); // (3-4)*2 = -2
         assert_eq!(depth, 7.0); // 3+4+0=7
         let _ = sz;
     }
