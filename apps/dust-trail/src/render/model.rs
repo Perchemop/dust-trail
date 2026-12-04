@@ -1,5 +1,6 @@
 //! ObjectModel and ModelRegistry: maps game entity kinds to 3D models.
 
+use crate::render::animation::{AnimKey, Animation, AnimFrame, LoopMode, PrimitiveDelta, AnimationController};
 use crate::render::primitive::{Material, Primitive, PrimitiveKind, Transform};
 use std::collections::HashMap;
 
@@ -34,6 +35,43 @@ pub struct ObjectModel {
     pub primitives: Vec<Primitive>,
     pub bounding_box: BoundingBox,
     pub draw_key: DrawKey,
+    pub animations: HashMap<AnimKey, Animation>,
+}
+
+impl ObjectModel {
+    /// Returns base primitives with animation deltas applied for current frame.
+    pub fn animated_primitives(&self, controller: &AnimationController) -> Vec<Primitive> {
+        let base_primitives = self.primitives.clone();
+
+        if let Some(current_anim) = controller.current_animation() {
+            if let Some(animation) = self.animations.get(&current_anim) {
+                if !animation.is_empty() {
+                    if let Some(frame) = controller.current_frame(animation) {
+                        // Apply deltas to base primitives
+                        return base_primitives
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, mut primitive)| {
+                                if let Some(delta) = frame.primitive_deltas.get(i) {
+                                    primitive.transform.translation.0 += delta.translation.0;
+                                    primitive.transform.translation.1 += delta.translation.1;
+                                    primitive.transform.translation.2 += delta.translation.2;
+                                    primitive.transform.rotation.0 += delta.rotation.0;
+                                    primitive.transform.rotation.1 += delta.rotation.1;
+                                    primitive.transform.rotation.2 += delta.rotation.2;
+                                    primitive.transform.scale.0 *= delta.scale.0;
+                                    primitive.transform.scale.1 *= delta.scale.1;
+                                    primitive.transform.scale.2 *= delta.scale.2;
+                                }
+                                primitive
+                            })
+                            .collect();
+                    }
+                }
+            }
+        }
+        base_primitives
+    }
 }
 
 /// Game entity kinds that need models.
@@ -121,6 +159,7 @@ impl ModelRegistry {
             primitives: Vec::new(),
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
+            animations: HashMap::new(),
         };
         Self {
             models: HashMap::new(),
@@ -159,6 +198,21 @@ impl ModelRegistry {
     /// Check if a kind is registered.
     pub fn contains(&self, kind: EntityKind) -> bool {
         self.models.contains_key(&kind)
+    }
+
+    /// Set the animations map for an already-registered model.
+    pub fn set_animations(
+        &mut self,
+        kind: EntityKind,
+        animations: HashMap<AnimKey, Animation>,
+    ) -> Result<(), String> {
+        if let Some(key) = self.models.get(&kind) {
+            if let Some(model) = self.definitions.get_mut(key) {
+                model.animations = animations;
+                return Ok(());
+            }
+        }
+        Err(format!("No model registered for {:?}", kind))
     }
 }
 
@@ -209,6 +263,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(10),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -229,6 +284,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(5),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -249,6 +305,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(5),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -269,6 +326,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(2),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -290,6 +348,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(1),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -311,6 +370,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(15),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -332,6 +392,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(20),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -353,6 +414,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(20),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -373,6 +435,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(20),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -393,6 +456,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(20),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -413,6 +477,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(5),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -435,6 +500,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(15),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -455,6 +521,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(25),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -476,6 +543,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(25),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -496,6 +564,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(25),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -516,6 +585,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(5),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -536,6 +606,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(5),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -556,6 +627,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(5),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -576,6 +648,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(5),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -596,6 +669,7 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(5),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
@@ -619,11 +693,111 @@ pub fn standard_registry() -> ModelRegistry {
                 ],
                 bounding_box: BoundingBox::default(),
                 draw_key: DrawKey(8),
+                animations: HashMap::new(),
             },
         )
         .unwrap();
 
+    // --- T-302: populate Walk and Idle animations per entity kind ---
+    // Walk: 4-frame Loop cycle for player-class entities.
+    // Idle: 2-4 frame PingPong for all 21 kinds.
+
+    let walk4 = walk_animation();
+    let idle4 = idle_animation_pingpong(4);
+    let idle2 = idle_animation_pingpong(2);
+
+    // Player-class: Walk + Idle
+    for kind in [
+        EntityKind::Player,
+        EntityKind::Sheriff,
+        EntityKind::Deputy,
+        EntityKind::Outlaw,
+        EntityKind::Horse,
+    ] {
+        let mut anims = HashMap::new();
+        anims.insert(AnimKey::Walk, walk4.clone());
+        anims.insert(AnimKey::Idle, idle4.clone());
+        registry.set_animations(kind, anims).unwrap();
+    }
+
+    // All other kinds: Idle only (PingPong)
+    for kind in [
+        EntityKind::Tree,
+        EntityKind::Shrub,
+        EntityKind::Cactus,
+        EntityKind::Rock,
+        EntityKind::Water,
+        EntityKind::Barn,
+        EntityKind::Loot,
+        EntityKind::House,
+        EntityKind::Saloon,
+        EntityKind::SheriffOffice,
+        EntityKind::Sign,
+        EntityKind::Fence,
+        EntityKind::Barrel,
+        EntityKind::Crate,
+        EntityKind::Well,
+        EntityKind::Cow,
+    ] {
+        let mut anims = HashMap::new();
+        anims.insert(AnimKey::Idle, idle2.clone());
+        registry.set_animations(kind, anims).unwrap();
+    }
+
     registry
+}
+
+/// T-302: 4-frame walk cycle (Loop mode).
+/// Frame deltas shift each primitive slightly side-to-side to suggest leg movement.
+fn walk_animation() -> Animation {
+    let mut frames = Vec::new();
+    for i in 0..4 {
+        let mut deltas = Vec::new();
+        // Per-primitive deltas indexed by primitive order
+        for _prim_idx in 0..8 {
+            let sway = match i {
+                0 => (0.0, 0.0, 0.0),
+                1 => (0.1, 0.05, 0.0),
+                2 => (0.0, 0.1, 0.0),
+                3 => (-0.1, 0.05, 0.0),
+                _ => (0.0, 0.0, 0.0),
+            };
+            deltas.push(PrimitiveDelta {
+                translation: sway,
+                rotation: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            });
+        }
+        frames.push(AnimFrame { primitive_deltas: deltas });
+    }
+    Animation {
+        frames,
+        frame_duration: 2, // 2 turns per frame (~150ms at 7.5 turns/sec)
+        loop_mode: LoopMode::Loop,
+    }
+}
+
+/// T-302: idle animation (PingPong mode) with `n` frames.
+/// Gentle breathing sway: primitives move slightly up/down and back.
+fn idle_animation_pingpong(n: usize) -> Animation {
+    let mut frames = Vec::new();
+    for i in 0..n {
+        let mut deltas = Vec::new();
+        for _prim_idx in 0..8 {
+            let lift = if i % 2 == 0 { 0.05 } else { -0.05 };
+            deltas.push(PrimitiveDelta {
+                translation: (0.0, lift, 0.0),
+                rotation: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            });
+        }
+        frames.push(AnimFrame { primitive_deltas: deltas });
+    }
+    Animation {
+        frames,
+        frame_duration: 5, // 5 turns per frame (~500ms at 7.5 turns/sec)
+        loop_mode: LoopMode::PingPong,
+    }
 }
 
 #[cfg(test)]
@@ -647,6 +821,7 @@ mod tests {
             primitives: vec![],
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(0),
+            animations: HashMap::new(),
         };
         reg.register(EntityKind::Player, model).unwrap();
 
@@ -665,6 +840,7 @@ mod tests {
             primitives: vec![],
             bounding_box: BoundingBox::default(),
             draw_key: DrawKey(10),
+            animations: HashMap::new(),
         };
         assert!(reg.register(EntityKind::Tree, model.clone()).is_ok());
         assert!(reg.register(EntityKind::Tree, model.clone()).is_err()); // duplicate
@@ -703,7 +879,7 @@ mod tests {
                 model.key, "placeholder",
                 "entity kind {kind:?} has no registered model"
             );
-            let sprite = raster.render(model, &camera);
+            let sprite = raster.render(model, &camera, None);
             assert!(
                 !sprite.cells.is_empty() && sprite.width > 0 && sprite.height > 0,
                 "model {} rasterised to an empty sprite",
