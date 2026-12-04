@@ -273,6 +273,7 @@ impl Gui {
                     let factor = match unit {
                         egui::MouseWheelUnit::Point => 1.0 - delta.y * 0.15,
                         egui::MouseWheelUnit::Line => 1.0 - delta.y,
+                        egui::MouseWheelUnit::Page => 1.0 - delta.y,
                     };
                     if factor > 0.0 && (factor - 1.0).abs() > f32::EPSILON {
                         self.game.debug_zoom(factor);

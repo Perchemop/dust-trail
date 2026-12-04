@@ -9,6 +9,7 @@
 /// Camera projection mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Projection {
+    #[default]
     Isometric,
     Perspective,
 }
@@ -337,7 +338,7 @@ mod tests {
     #[test]
     fn projector_trait_is_consistent_for_fixed_camera() {
         let cam = crate::render::camera::Camera::fixed_isometric();
-        let (sx, sy, sz) = Projector::project(&cam, 3, 4, 0);
+        let (sx, _sy, sz) = Projector::project(&cam, 3, 4, 0);
         let depth = Projector::screen_depth(&cam, 3, 4, 0);
         assert_eq!(sx, 6); // (3-4)*2 = -2... wait scale=2
         assert_eq!(depth, 7.0); // 3+4+0=7
