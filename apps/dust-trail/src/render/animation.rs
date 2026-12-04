@@ -454,12 +454,30 @@ mod tests {
         model.animations.insert(AnimKey::Walk, anim.clone());
         ctrl.set_animation(AnimKey::Walk, &model);
 
-        // Advance through all frames
-        for i in 0..4 {
-            ctrl.tick_with_animation(&anim);
-            assert_eq!(ctrl.frame_index, i);
-        }
-        // Wrap back to 0
+        // With > semantics and frame_duration=1:
+        // Each frame shows for 2 ticks (timer 1 and 2, advance on 2)
+        // Tick 1: frame 0, timer=1
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 0);
+        // Tick 2: advance to frame 1, timer=0
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 1);
+        // Tick 3: frame 1, timer=1
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 1);
+        // Tick 4: advance to frame 2, timer=0
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 2);
+        // Tick 5: frame 2, timer=1
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 2);
+        // Tick 6: advance to frame 3, timer=0
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 3);
+        // Tick 7: frame 3, timer=1
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 3);
+        // Tick 8: advance to frame 0 (wrap), timer=0
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 0);
     }
@@ -473,14 +491,23 @@ mod tests {
         model.animations.insert(AnimKey::Attack, anim.clone());
         ctrl.set_animation(AnimKey::Attack, &model);
 
-        // Advance through frames
-        ctrl.tick_with_animation(&anim); // frame 0
+        // frame_duration=1 with > semantics: each frame 2 ticks
+        // Tick 1: frame 0, timer=1
+        ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 0);
-        ctrl.tick_with_animation(&anim); // frame 1
+        // Tick 2: advance to frame 1, timer=0
+        ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 1);
-        ctrl.tick_with_animation(&anim); // frame 2 (last)
+        // Tick 3: frame 1, timer=1
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 1);
+        // Tick 4: advance to frame 2 (last), timer=0
+        ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 2);
-        // Further ticks stay at last frame
+        // Tick 5: frame 2, timer=1 (stays at last)
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 2);
+        // Tick 6: timer=2 > 1 but Once mode stays at last
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 2);
         ctrl.tick_with_animation(&anim);
@@ -496,19 +523,35 @@ mod tests {
         model.animations.insert(AnimKey::Idle, anim.clone());
         ctrl.set_animation(AnimKey::Idle, &model);
 
-        // Forward: 0 → 1 → 2
+        // frame_duration=1 with > semantics
+        // Tick 1: frame 0, timer=1
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 0);
+        // Tick 2: advance to frame 1, timer=0
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 1);
+        // Tick 3: frame 1, timer=1
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 1);
+        // Tick 4: advance to frame 2, timer=0
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 2);
-        // Reverse: 2 → 1
+        // Tick 5: frame 2, timer=1 (at end, reverse next)
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 2);
+        // Tick 6: reverse to frame 1, timer=0
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 1);
+        // Tick 7: frame 1, timer=1
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 1);
+        // Tick 8: reverse to frame 0, timer=0
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 0);
-        // Forward again: 0 → 1
+        // Tick 9: frame 0, timer=1 (at start, forward next)
+        ctrl.tick_with_animation(&anim);
+        assert_eq!(ctrl.frame_index, 0);
+        // Tick 10: forward to frame 1, timer=0
         ctrl.tick_with_animation(&anim);
         assert_eq!(ctrl.frame_index, 1);
     }
@@ -620,7 +663,8 @@ mod tests {
         let transforms0 = ctrl.get_primitive_transforms(&model, &anim);
         assert_eq!(transforms0[0].translation.0, 0.0);
 
-        // Advance to frame 1
+        // Advance to frame 1 (frame_duration=1 needs 2 ticks with > semantics)
+        ctrl.tick_with_animation(&anim);
         ctrl.tick_with_animation(&anim);
         let transforms1 = ctrl.get_primitive_transforms(&model, &anim);
         assert_eq!(transforms1[0].translation.0, 0.1);
@@ -637,6 +681,8 @@ mod tests {
         let frame0 = ctrl.current_frame(&anim).unwrap();
         assert_eq!(frame0.primitive_deltas[0].translation.0, 0.0);
 
+        // frame_duration=1 needs 2 ticks to advance with > semantics
+        ctrl.tick_with_animation(&anim);
         ctrl.tick_with_animation(&anim);
         let frame1 = ctrl.current_frame(&anim).unwrap();
         assert_eq!(frame1.primitive_deltas[0].translation.0, 0.1);
