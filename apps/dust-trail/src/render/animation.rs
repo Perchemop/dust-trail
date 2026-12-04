@@ -325,6 +325,7 @@ impl Default for AnimationController {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     fn make_test_animation(frames: usize, frame_duration: u32, loop_mode: LoopMode) -> Animation {
         let mut anim = Animation {
@@ -599,7 +600,7 @@ mod tests {
     fn get_primitive_transforms_applies_deltas() {
         let mut ctrl = AnimationController::new();
         let mut model = make_model();
-        let mut anim = make_test_animation(2, 1, LoopMode::Loop);
+        let anim = make_test_animation(2, 1, LoopMode::Loop);
         // Frame 0: translation (0.0, 0.0, 0.0)
         // Frame 1: translation (0.1, 0.0, 0.0) for all 3 primitives
         model.animations.insert(AnimKey::Walk, anim.clone());

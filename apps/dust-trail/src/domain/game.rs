@@ -517,7 +517,7 @@ impl Game {
         // Determine walk/idle for each kind and tick its controller.
         for (&kind, &pos) in &current_positions {
             let prev = self.prev_entity_positions.get(&kind);
-            let is_moving = prev.map_or(true, |&p| p != pos);
+            let is_moving = prev.is_none_or(|&p| p != pos);
             let anim_key = if is_moving {
                 AnimKey::Walk
             } else {
@@ -527,7 +527,7 @@ impl Game {
             let controller = self
                 .animation_controllers
                 .entry(kind)
-                .or_insert_with(AnimationController::new);
+                .or_default();
 
             // Only set animation when the key changes (resets frame index/timer).
             if controller.current_animation() != Some(anim_key) {
