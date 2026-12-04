@@ -25,4 +25,4 @@ pub use composite::composite_sprite;
 pub use cache::{SpriteCache, CacheKey, LightState, Orientation};
 pub use camera::Camera;
 pub use animation::{AnimKey, Animation, AnimFrame, PrimitiveDelta, LoopMode, AnimationController, frame_content_hash};
-pub use debug_camera::{DebugCamera, Projection};
+pub use debug_camera::{DebugCamera, Projector, Projection};

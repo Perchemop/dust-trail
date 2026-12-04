@@ -20,6 +20,8 @@ pub struct Gui {
     load_dialog: save_dialog::LoadDialog,
     show_release_notes: bool,
     settings_state: settings::SettingsPanelState,
+    /// Last pointer position while a debug-camera drag orbit is in progress.
+    debug_drag_last: Option<egui::Pos2>,
 }
 
 impl Gui {
@@ -33,6 +35,7 @@ impl Gui {
             load_dialog: save_dialog::LoadDialog::default(),
             show_release_notes: false,
             settings_state,
+            debug_drag_last: None,
         }
     }
 
@@ -99,6 +102,22 @@ impl Gui {
                 let hour = time.hour();
                 ui.label(format!("{glyph} {hour:02}:00"));
                 ui.separator();
+                // Debug camera status (T-307): visible only while active so
+                // the player can tell when the viewpoint has changed.
+                if self.game.debug_camera_enabled() {
+                    let cam = self.game.debug_camera_state();
+                    ui.label(format!(
+                        "Debug cam: yaw {:.0}° pitch {:.0}° zoom {:.1}× {}",
+                        cam.yaw_deg,
+                        cam.pitch_deg,
+                        cam.distance,
+                        match cam.projection {
+                            crate::render::Projection::Isometric => "iso",
+                            crate::render::Projection::Perspective => "persp",
+                        }
+                    ));
+                    ui.separator();
+                }
                 ui.label(format!(
                     "Turn: {}  Score: {}  {}",
                     self.game.turn,
@@ -187,6 +206,13 @@ impl Gui {
                 if !pressed {
                     continue;
                 }
+                // Debug camera toggle (T-307) must be tested BEFORE the plain
+                // Ctrl+C close binding: Ctrl+Shift+C would otherwise be swallowed
+                // by the close arm.
+                if modifiers.ctrl && modifiers.shift && key == egui::Key::C {
+                    self.game.toggle_debug_camera();
+                    continue;
+                }
                 if modifiers.ctrl && key == egui::Key::C {
                     ctx_close(ctx);
                     continue;
@@ -225,8 +251,67 @@ impl Gui {
                     egui::Key::M => self.game.player.toggle_mount(),
                     egui::Key::U => self.use_item(),
                     egui::Key::R => self.game = Game::new(),
+                    egui::Key::P => {
+                        if self.game.debug_camera_enabled() {
+                            self.game.debug_toggle_projection();
+                        }
+                    }
                     _ => {}
                 }
+            }
+        }
+    }
+
+    /// Debug camera pointer controls (T-307): scroll zooms, primary-button
+    /// drag orbits. While a dialog is open the pointer is left alone and any
+    /// in-progress drag is cancelled.
+    fn handle_pointer(&mut self, ctx: &egui::Context) {
+        if self.save_dialog.open || self.load_dialog.open || self.settings_state.open {
+            self.debug_drag_last = None;
+            return;
+        }
+        if !self.game.debug_camera_enabled() {
+            self.debug_drag_last = None;
+            return;
+        }
+        let events = ctx.input(|i| i.events.clone());
+        for event in events {
+            match event {
+                egui::Event::MouseWheel { unit, delta, .. } => {
+                    // Multiplicative zoom: scroll up zooms in (distance < 1),
+                    // scroll down zooms out. `debug_zoom` clamps to 0.5..10.
+                    let factor = match unit {
+                        egui::MouseWheelUnit::Page => 1.0 - delta.y,
+                        _ => 1.0 - delta.y * 0.15,
+                    };
+                    if factor > 0.0 && (factor - 1.0).abs() > f32::EPSILON {
+                        self.game.debug_zoom(factor);
+                    }
+                }
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    ..
+                } => {
+                    if pressed {
+                        self.debug_drag_last = Some(pos);
+                    } else {
+                        self.debug_drag_last = None;
+                    }
+                }
+                egui::Event::PointerMoved(pos) => {
+                    if let Some(last) = self.debug_drag_last {
+                        let dx = pos.x - last.x;
+                        let dy = pos.y - last.y;
+                        self.game.debug_orbit(dx * 0.5, -dy * 0.3);
+                        self.debug_drag_last = Some(pos);
+                    }
+                }
+                egui::Event::PointerGone => {
+                    self.debug_drag_last = None;
+                }
+                _ => {}
             }
         }
     }
@@ -379,6 +464,7 @@ impl eframe::App for Gui {
         let ctx = ui.ctx();
         let reduced_motion = self.settings_state.settings.reduced_motion;
         self.handle_keyboard(ctx);
+        self.handle_pointer(ctx);
         self.toolbar(ui);
         self.render_inventory_panel(ui);
         self.render_inspector_panel(ui);

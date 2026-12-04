@@ -230,7 +230,7 @@ impl Game {
     /// New render pipeline using 3D primitive sprites with depth-aware compositing.
     #[cfg(feature = "gui")]
     fn frame_with_render(&mut self) -> Frame {
-        use crate::render::{composite_sprite, EntityKind, Rasteriser};
+        use crate::render::{composite_sprite, EntityKind, Projector, Rasteriser};
 
         // Build or reuse model registry
         let registry = crate::render::standard_registry();
@@ -242,6 +242,17 @@ impl Game {
         let camera = Camera::fixed_isometric();
         let light_dir = self.world.time_of_day.light_dir_normalized();
         let raster = Rasteriser::new(80, 50).with_light(light_dir);
+
+        // Debug camera (T-307): when enabled it supplies the projection for
+        // every draw; when disabled the fixed isometric camera is used and
+        // rendering is identical to the normal gameplay path. Copy the debug
+        // state out so the projector borrow never aliases `self`.
+        let debug_cam = self.debug_camera;
+        let projector: &dyn Projector = if debug_cam.enabled {
+            &debug_cam
+        } else {
+            &camera
+        };
 
         // Clear frame depth buffer
         let mut frame = Frame::new(80, 50);
@@ -289,14 +300,14 @@ impl Game {
         }
         // Sort back-to-front by screen depth
         tile_sprites.sort_by(|(_, wx, wy), (_, wx2, wy2)| {
-            let d1 = camera.screen_depth(*wx, *wy, 0);
-            let d2 = camera.screen_depth(*wx2, *wy2, 0);
+            let d1 = projector.screen_depth(*wx, *wy, 0);
+            let d2 = projector.screen_depth(*wx2, *wy2, 0);
             d1.partial_cmp(&d2).unwrap_or(std::cmp::Ordering::Equal)
         });
 
         // Composite tile sprites
         for (sprite, wx, wy) in tile_sprites {
-            let (sx, sy, _sz) = camera.project(wx, wy, 0);
+            let (sx, sy, _sz) = projector.project(wx, wy, 0);
             composite_sprite(&mut frame, &sprite, sx, sy);
         }
 
@@ -311,8 +322,8 @@ impl Game {
                 let anim = registry.model_for(kind).animations.get(&key).cloned().unwrap_or_default();
                 ctrl.current_frame(&anim).cloned()
             });
-            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
-            let depth = camera.screen_depth(wx, wy, 0);
+            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, projector);
+            let depth = projector.screen_depth(wx, wy, 0);
             entity_sprites.push((sprite, wx, wy, depth));
         }
 
@@ -332,8 +343,8 @@ impl Game {
                 let anim = registry.model_for(EntityKind::Cow).animations.get(&key).cloned().unwrap_or_default();
                 ctrl.current_frame(&anim).cloned()
             });
-            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
-            let depth = camera.screen_depth(cx, cy, cz);
+            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, projector);
+            let depth = projector.screen_depth(cx, cy, cz);
             entity_sprites.push((sprite, cx, cy, depth));
         }
 
@@ -356,7 +367,7 @@ impl Game {
                     crate::domain::world::ItemKind::Loot => EntityKind::Loot,
                     crate::domain::world::ItemKind::Horse => EntityKind::Horse,
                 };
-                let depth = camera.screen_depth(*x, *y, 0);
+                let depth = projector.screen_depth(*x, *y, 0);
                 (entity_kind, *x, *y, depth)
             })
             .collect();
@@ -378,7 +389,7 @@ impl Game {
                     crate::domain::world::NpcKind::Deputy => EntityKind::Deputy,
                     crate::domain::world::NpcKind::Outlaw => EntityKind::Outlaw,
                 };
-                let depth = camera.screen_depth(*x, *y, *z);
+                let depth = projector.screen_depth(*x, *y, *z);
                 (entity_kind, *x, *y, depth)
             })
             .collect();
@@ -391,7 +402,7 @@ impl Game {
                 let anim = registry.model_for(kind).animations.get(&key).cloned().unwrap_or_default();
                 ctrl.current_frame(&anim).cloned()
             });
-            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
+            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, projector);
             entity_sprites.push((sprite, wx, wy, depth));
         }
 
@@ -403,7 +414,7 @@ impl Game {
                 let anim = registry.model_for(kind).animations.get(&key).cloned().unwrap_or_default();
                 ctrl.current_frame(&anim).cloned()
             });
-            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
+            let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, projector);
             entity_sprites.push((sprite, wx, wy, depth));
         }
 
@@ -414,8 +425,8 @@ impl Game {
             let anim = registry.model_for(EntityKind::Player).animations.get(&key).cloned().unwrap_or_default();
             ctrl.current_frame(&anim).cloned()
         });
-        let player_sprite = self.get_or_render_sprite(player_model, anim_frame.as_ref(), &raster, &camera);
-        let player_depth = camera.screen_depth(self.player.pos.x, self.player.pos.y, self.player.pos.z);
+        let player_sprite = self.get_or_render_sprite(player_model, anim_frame.as_ref(), &raster, projector);
+        let player_depth = projector.screen_depth(self.player.pos.x, self.player.pos.y, self.player.pos.z);
         entity_sprites.push((player_sprite, self.player.pos.x, self.player.pos.y, player_depth));
 
         // Sort entities back-to-front by screen depth
@@ -423,7 +434,7 @@ impl Game {
 
         // Composite entity sprites with depth-aware occlusion
         for (sprite, wx, wy, _depth) in entity_sprites {
-            let (sx, sy, _sz) = camera.project(wx, wy, 0); // height handled in sprite
+            let (sx, sy, _sz) = projector.project(wx, wy, 0); // height handled in sprite
             composite_sprite(&mut frame, &sprite, sx, sy);
         }
 
@@ -458,7 +469,7 @@ impl Game {
     }
 
     #[cfg(feature = "gui")]
-    fn get_or_render_sprite(&mut self, model: &crate::render::ObjectModel, anim_frame: Option<&crate::render::AnimFrame>, raster: &crate::render::Rasteriser, camera: &crate::render::Camera) -> crate::render::Sprite {
+    fn get_or_render_sprite(&mut self, model: &crate::render::ObjectModel, anim_frame: Option<&crate::render::AnimFrame>, raster: &crate::render::Rasteriser, projector: &dyn crate::render::Projector) -> crate::render::Sprite {
         let light_dir = self.world.time_of_day.light_dir_normalized();
         let light_intensity = self.world.time_of_day.light_intensity();
         let light_state = crate::render::LightState::from_light(light_dir, light_intensity);
@@ -471,12 +482,19 @@ impl Game {
             animation_frame,
         };
 
+        // Debug camera active (T-307): the projector state changes every frame
+        // and is not part of the cache key, so bypass the cache and render
+        // fresh. The cache remains lighting-keyed for normal gameplay.
+        if self.debug_camera.enabled {
+            return raster.render_with_projector(model, projector, anim_frame);
+        }
+
         if let Some(sprite) = self.sprite_cache.get(&cache_key) {
             return sprite.clone();
         }
 
         // Cache miss: render and store
-        let sprite = raster.render(model, camera, anim_frame);
+        let sprite = raster.render_with_projector(model, projector, anim_frame);
         self.sprite_cache.insert(cache_key, sprite.clone());
         sprite
     }
@@ -1149,6 +1167,12 @@ impl Game {
     #[cfg(feature = "gui")]
     pub fn debug_camera_enabled(&self) -> bool {
         self.debug_camera.enabled
+    }
+
+    /// Copy of the debug camera state for UI status display.
+    #[cfg(feature = "gui")]
+    pub fn debug_camera_state(&self) -> crate::render::DebugCamera {
+        self.debug_camera
     }
 
     /// Orbit the debug camera (mouse drag). No-op while disabled so normal

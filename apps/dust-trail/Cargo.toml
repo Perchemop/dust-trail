@@ -64,3 +64,7 @@ assets = [
 
 [dev-dependencies]
 tempfile = "3"
+# egui_kittest: headless UI testing + PNG snapshots for README/release-notes
+# artifacts (guide II.30.8). Version tracks egui 0.37; features snapshot+wgpu+
+# efame run fully headless via lavapipe software renderer (no display server).
+egui_kittest = { version = "0.37.0", features = ["snapshot", "wgpu", "eframe"] }
