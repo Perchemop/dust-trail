@@ -13,6 +13,7 @@ pub mod composite;
 pub mod cache;
 pub mod camera;
 pub mod animation;
+pub mod debug_camera;
 
 // Re-export key types for convenience
 pub use primitive::{Primitive, PrimitiveKind, Transform, Material};
@@ -24,3 +25,4 @@ pub use composite::composite_sprite;
 pub use cache::{SpriteCache, CacheKey, LightState, Orientation};
 pub use camera::Camera;
 pub use animation::{AnimKey, Animation, AnimFrame, PrimitiveDelta, LoopMode, AnimationController, frame_content_hash};
+pub use debug_camera::{DebugCamera, Projection};

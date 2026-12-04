@@ -91,6 +91,11 @@ pub struct Game {
     #[cfg(feature = "gui")]
     #[serde(skip)]
     prev_entity_positions: HashMap<EntityKind, (i32, i32, i32)>,
+    /// Free debug camera (Ctrl+Shift+C). Disabled by default; disabled state
+    /// renders identically to the normal gameplay camera.
+    #[cfg(feature = "gui")]
+    #[serde(skip)]
+    debug_camera: crate::render::DebugCamera,
 }
 
 #[cfg(feature = "sound")]
@@ -144,6 +149,8 @@ impl Game {
             animation_controllers: HashMap::new(),
             #[cfg(feature = "gui")]
             prev_entity_positions: HashMap::new(),
+            #[cfg(feature = "gui")]
+            debug_camera: crate::render::DebugCamera::disabled(),
         }
     }
 
@@ -171,6 +178,8 @@ impl Game {
             animation_controllers: HashMap::new(),
             #[cfg(feature = "gui")]
             prev_entity_positions: HashMap::new(),
+            #[cfg(feature = "gui")]
+            debug_camera: crate::render::DebugCamera::disabled(),
         }
     }
 
@@ -199,6 +208,8 @@ impl Game {
             animation_controllers: HashMap::new(),
             #[cfg(feature = "gui")]
             prev_entity_positions: HashMap::new(),
+            #[cfg(feature = "gui")]
+            debug_camera: crate::render::DebugCamera::disabled(),
         }
     }
 
@@ -1086,6 +1097,8 @@ impl Game {
             animation_controllers: HashMap::new(),
             #[cfg(feature = "gui")]
             prev_entity_positions: HashMap::new(),
+            #[cfg(feature = "gui")]
+            debug_camera: crate::render::DebugCamera::disabled(),
         };
         // Restore sound settings from save data
         #[cfg(feature = "sound")]
@@ -1124,6 +1137,47 @@ impl Game {
         self.cache_dirty = true;
         self.sprite_cache.clear();
     }
+
+    /// Toggle the free debug camera (Ctrl+Shift+C in the GUI).
+    #[cfg(feature = "gui")]
+    pub fn toggle_debug_camera(&mut self) {
+        self.debug_camera.toggle();
+        self.mark_cache_dirty();
+    }
+
+    /// Whether the debug camera is currently active.
+    #[cfg(feature = "gui")]
+    pub fn debug_camera_enabled(&self) -> bool {
+        self.debug_camera.enabled
+    }
+
+    /// Orbit the debug camera (mouse drag). No-op while disabled so normal
+    /// game controls are never intercepted.
+    #[cfg(feature = "gui")]
+    pub fn debug_orbit(&mut self, dx: f32, dy: f32) {
+        if self.debug_camera.enabled {
+            self.debug_camera.orbit(dx, dy);
+            self.mark_cache_dirty();
+        }
+    }
+
+    /// Zoom the debug camera (scroll wheel). No-op while disabled.
+    #[cfg(feature = "gui")]
+    pub fn debug_zoom(&mut self, factor: f32) {
+        if self.debug_camera.enabled {
+            self.debug_camera.zoom(factor);
+            self.mark_cache_dirty();
+        }
+    }
+
+    /// Toggle isometric/perspective projection ('P'). No-op while disabled.
+    #[cfg(feature = "gui")]
+    pub fn debug_toggle_projection(&mut self) {
+        if self.debug_camera.enabled {
+            self.debug_camera.toggle_projection();
+            self.mark_cache_dirty();
+        }
+    }
 }
 
 /// NPC action during AI turns.
@@ -1146,6 +1200,25 @@ fn save_dir() -> std::path::PathBuf {
 mod tests {
     use super::*;
     use crate::domain::game::Direction;
+
+    /// T-307: the debug camera starts disabled and toggles on/off without
+    /// touching normal gameplay state.
+    #[test]
+    fn debug_camera_toggles_without_touching_gameplay() {
+        let mut game = Game::new_static();
+        assert!(!game.debug_camera_enabled());
+        let turn = game.turn;
+        game.toggle_debug_camera();
+        assert!(game.debug_camera_enabled());
+        game.toggle_debug_camera();
+        assert!(!game.debug_camera_enabled());
+        assert_eq!(game.turn, turn, "toggling must not advance the turn");
+        // Disabled debug camera ignores orbit/zoom/projection input.
+        game.debug_orbit(90.0, 90.0);
+        game.debug_zoom(5.0);
+        game.debug_toggle_projection();
+        assert!(!game.debug_camera_enabled());
+    }
 
     /// T-301: every entity kind's model is composed of at least 5 primitives
     /// (v2.1.0 "full 3D content set" bar).
