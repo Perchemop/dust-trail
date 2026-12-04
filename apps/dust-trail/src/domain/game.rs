@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 #[cfg(feature = "gui")]
-use crate::render::{AnimKey, AnimationController, Camera, EntityKind, Sprite, SpriteCache};
+use crate::render::{AnimKey, AnimationController, Camera, DebugCamera, EntityKind, Projector, Sprite, SpriteCache};
 
 /// A movement direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +91,11 @@ pub struct Game {
     #[cfg(feature = "gui")]
     #[serde(skip)]
     prev_entity_positions: HashMap<EntityKind, (i32, i32, i32)>,
+    /// Debug camera state (rotatable/zoomable viewport). Disabled by default;
+    /// toggled with Ctrl+Shift+C.
+    #[cfg(feature = "gui")]
+    #[serde(skip)]
+    debug_camera: DebugCamera,
 }
 
 #[cfg(feature = "sound")]
@@ -144,6 +149,8 @@ impl Game {
             animation_controllers: HashMap::new(),
             #[cfg(feature = "gui")]
             prev_entity_positions: HashMap::new(),
+            #[cfg(feature = "gui")]
+            debug_camera: DebugCamera::disabled(),
         }
     }
 
@@ -171,6 +178,8 @@ impl Game {
             animation_controllers: HashMap::new(),
             #[cfg(feature = "gui")]
             prev_entity_positions: HashMap::new(),
+            #[cfg(feature = "gui")]
+            debug_camera: DebugCamera::disabled(),
         }
     }
 
@@ -199,6 +208,8 @@ impl Game {
             animation_controllers: HashMap::new(),
             #[cfg(feature = "gui")]
             prev_entity_positions: HashMap::new(),
+            #[cfg(feature = "gui")]
+            debug_camera: DebugCamera::disabled(),
         }
     }
 
@@ -229,6 +240,12 @@ impl Game {
 
         // Create rasteriser with fixed camera and time-of-day light
         let camera = Camera::fixed_isometric();
+        let debug_cam = self.debug_camera;
+        let projector: &dyn Projector = if debug_cam.enabled {
+            &debug_cam
+        } else {
+            &camera
+        };
         let light_dir = self.world.time_of_day.light_dir_normalized();
         let raster = Rasteriser::new(80, 50).with_light(light_dir);
 
@@ -278,14 +295,14 @@ impl Game {
         }
         // Sort back-to-front by screen depth
         tile_sprites.sort_by(|(_, wx, wy), (_, wx2, wy2)| {
-            let d1 = camera.screen_depth(*wx, *wy, 0);
-            let d2 = camera.screen_depth(*wx2, *wy2, 0);
+            let d1 = projector.screen_depth(*wx, *wy, 0);
+            let d2 = projector.screen_depth(*wx2, *wy2, 0);
             d1.partial_cmp(&d2).unwrap_or(std::cmp::Ordering::Equal)
         });
 
         // Composite tile sprites
         for (sprite, wx, wy) in tile_sprites {
-            let (sx, sy, _sz) = camera.project(wx, wy, 0);
+            let (sx, sy, _sz) = projector.project(wx, wy, 0);
             composite_sprite(&mut frame, &sprite, sx, sy);
         }
 
@@ -301,7 +318,7 @@ impl Game {
                 ctrl.current_frame(&anim).cloned()
             });
             let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
-            let depth = camera.screen_depth(wx, wy, 0);
+            let depth = projector.screen_depth(wx, wy, 0);
             entity_sprites.push((sprite, wx, wy, depth));
         }
 
@@ -322,7 +339,7 @@ impl Game {
                 ctrl.current_frame(&anim).cloned()
             });
             let sprite = self.get_or_render_sprite(model, anim_frame.as_ref(), &raster, &camera);
-            let depth = camera.screen_depth(cx, cy, cz);
+            let depth = projector.screen_depth(cx, cy, cz);
             entity_sprites.push((sprite, cx, cy, depth));
         }
 
@@ -345,7 +362,7 @@ impl Game {
                     crate::domain::world::ItemKind::Loot => EntityKind::Loot,
                     crate::domain::world::ItemKind::Horse => EntityKind::Horse,
                 };
-                let depth = camera.screen_depth(*x, *y, 0);
+                let depth = projector.screen_depth(*x, *y, 0);
                 (entity_kind, *x, *y, depth)
             })
             .collect();
@@ -367,7 +384,7 @@ impl Game {
                     crate::domain::world::NpcKind::Deputy => EntityKind::Deputy,
                     crate::domain::world::NpcKind::Outlaw => EntityKind::Outlaw,
                 };
-                let depth = camera.screen_depth(*x, *y, *z);
+                let depth = projector.screen_depth(*x, *y, *z);
                 (entity_kind, *x, *y, depth)
             })
             .collect();
@@ -404,7 +421,7 @@ impl Game {
             ctrl.current_frame(&anim).cloned()
         });
         let player_sprite = self.get_or_render_sprite(player_model, anim_frame.as_ref(), &raster, &camera);
-        let player_depth = camera.screen_depth(self.player.pos.x, self.player.pos.y, self.player.pos.z);
+        let player_depth = projector.screen_depth(self.player.pos.x, self.player.pos.y, self.player.pos.z);
         entity_sprites.push((player_sprite, self.player.pos.x, self.player.pos.y, player_depth));
 
         // Sort entities back-to-front by screen depth
@@ -412,7 +429,7 @@ impl Game {
 
         // Composite entity sprites with depth-aware occlusion
         for (sprite, wx, wy, _depth) in entity_sprites {
-            let (sx, sy, _sz) = camera.project(wx, wy, 0); // height handled in sprite
+            let (sx, sy, _sz) = projector.project(wx, wy, 0); // height handled in sprite
             composite_sprite(&mut frame, &sprite, sx, sy);
         }
 
@@ -447,7 +464,7 @@ impl Game {
     }
 
     #[cfg(feature = "gui")]
-    fn get_or_render_sprite(&mut self, model: &crate::render::ObjectModel, anim_frame: Option<&crate::render::AnimFrame>, raster: &crate::render::Rasteriser, camera: &crate::render::Camera) -> crate::render::Sprite {
+    fn get_or_render_sprite(&mut self, model: &crate::render::ObjectModel, anim_frame: Option<&crate::render::AnimFrame>, raster: &crate::render::Rasteriser, projector: &dyn crate::render::Projector) -> crate::render::Sprite {
         let light_dir = self.world.time_of_day.light_dir_normalized();
         let light_intensity = self.world.time_of_day.light_intensity();
         let light_state = crate::render::LightState::from_light(light_dir, light_intensity);
@@ -460,13 +477,19 @@ impl Game {
             animation_frame,
         };
 
-        if let Some(sprite) = self.sprite_cache.get(&cache_key) {
-            return sprite.clone();
+        // Bypass the sprite cache when the debug camera is active: cache entries
+        // are keyed by fixed-isometric projection, not by the current viewpoint.
+        if !self.debug_camera.enabled {
+            if let Some(sprite) = self.sprite_cache.get(&cache_key) {
+                return sprite.clone();
+            }
         }
 
         // Cache miss: render and store
-        let sprite = raster.render(model, camera, anim_frame);
-        self.sprite_cache.insert(cache_key, sprite.clone());
+        let sprite = raster.render_with_projector(model, projector, anim_frame);
+        if !self.debug_camera.enabled {
+            self.sprite_cache.insert(cache_key, sprite.clone());
+        }
         sprite
     }
 
@@ -1086,6 +1109,8 @@ impl Game {
             animation_controllers: HashMap::new(),
             #[cfg(feature = "gui")]
             prev_entity_positions: HashMap::new(),
+            #[cfg(feature = "gui")]
+            debug_camera: DebugCamera::disabled(),
         };
         // Restore sound settings from save data
         #[cfg(feature = "sound")]
@@ -1116,6 +1141,43 @@ impl Game {
         let path = save_dir();
         let store = SaveStore::new(&path);
         store.list_saves()
+    }
+
+    /// Debug camera state (copy — DebugCamera is Copy). Used by the gui layer
+    /// to render the debug camera overlay (yaw/pitch/zoom/projection).
+    #[cfg(feature = "gui")]
+    pub fn debug_camera_state(&self) -> DebugCamera {
+        self.debug_camera
+    }
+
+    /// Toggle the debug camera on/off (Ctrl+Shift+C).
+    #[cfg(feature = "gui")]
+    pub fn toggle_debug_camera(&mut self) {
+        self.debug_camera.toggle();
+    }
+
+    /// Whether the debug camera is currently enabled.
+    #[cfg(feature = "gui")]
+    pub fn debug_camera_enabled(&self) -> bool {
+        self.debug_camera.enabled
+    }
+
+    /// Orbit the debug camera by (dx, dy) degrees (mouse drag).
+    #[cfg(feature = "gui")]
+    pub fn debug_orbit(&mut self, dx: f32, dy: f32) {
+        self.debug_camera.orbit(dx, dy);
+    }
+
+    /// Zoom the debug camera by a multiplicative factor (scroll wheel).
+    #[cfg(feature = "gui")]
+    pub fn debug_zoom(&mut self, factor: f32) {
+        self.debug_camera.zoom(factor);
+    }
+
+    /// Toggle debug camera projection (isometric ↔ perspective, 'P' key).
+    #[cfg(feature = "gui")]
+    pub fn debug_toggle_projection(&mut self) {
+        self.debug_camera.toggle_projection();
     }
 
     /// Mark the sprite cache as dirty (needs re-render on next frame).

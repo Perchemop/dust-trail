@@ -20,6 +20,8 @@ pub struct Gui {
     load_dialog: save_dialog::LoadDialog,
     show_release_notes: bool,
     settings_state: settings::SettingsPanelState,
+    /// Last pointer position for debug camera drag-orbit (None when not dragging).
+    debug_drag_last: Option<egui::Pos2>,
 }
 
 impl Gui {
@@ -33,6 +35,7 @@ impl Gui {
             load_dialog: save_dialog::LoadDialog::default(),
             show_release_notes: false,
             settings_state,
+            debug_drag_last: None,
         }
     }
 
@@ -109,6 +112,19 @@ impl Gui {
                         "[on foot]"
                     }
                 ));
+                // Debug camera status.
+                if self.game.debug_camera_enabled() {
+                    let state = self.game.debug_camera_state();
+                    let proj = match state.projection {
+                        crate::render::Projection::Isometric => "iso",
+                        crate::render::Projection::Perspective => "persp",
+                    };
+                    ui.separator();
+                    ui.label(format!(
+                        "Debug cam: {:.0}° {:.0}° ×{:.1} {}",
+                        state.yaw_deg, state.pitch_deg, state.distance, proj
+                    ));
+                }
             });
         });
     }
@@ -188,7 +204,11 @@ impl Gui {
                     continue;
                 }
                 if modifiers.ctrl && key == egui::Key::C {
-                    ctx_close(ctx);
+                    if modifiers.shift {
+                        self.game.toggle_debug_camera();
+                    } else {
+                        ctx_close(ctx);
+                    }
                     continue;
                 }
                 match key {
@@ -222,11 +242,66 @@ impl Gui {
                     }
                     egui::Key::E => self.interact(),
                     egui::Key::F => self.attack(),
+                    egui::Key::P if self.game.debug_camera_enabled() => {
+                        self.game.debug_toggle_projection();
+                    }
                     egui::Key::M => self.game.player.toggle_mount(),
                     egui::Key::U => self.use_item(),
                     egui::Key::R => self.game = Game::new(),
                     _ => {}
                 }
+            }
+        }
+    }
+
+    fn handle_pointer(&mut self, ctx: &egui::Context) {
+        // While any dialog is open or debug camera is disabled, ignore pointer
+        // input for camera control.
+        if self.save_dialog.open
+            || self.load_dialog.open
+            || self.settings_state.open
+            || !self.game.debug_camera_enabled()
+        {
+            self.debug_drag_last = None;
+            return;
+        }
+
+        let events = ctx.input(|i| i.events.clone());
+        for event in events {
+            match event {
+                egui::Event::MouseWheel { unit, delta, .. } => {
+                    let factor = match unit {
+                        egui::MouseWheelUnit::Point => 1.0 - delta.y * 0.15,
+                        egui::MouseWheelUnit::Line => 1.0 - delta.y,
+                    };
+                    if factor > 0.0 && (factor - 1.0).abs() > f32::EPSILON {
+                        self.game.debug_zoom(factor);
+                    }
+                }
+                egui::Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    ..
+                } => {
+                    if pressed {
+                        self.debug_drag_last = Some(pos);
+                    } else {
+                        self.debug_drag_last = None;
+                    }
+                }
+                egui::Event::PointerMoved { pos, .. } => {
+                    if let Some(last) = self.debug_drag_last {
+                        let dx = pos.x - last.x;
+                        let dy = pos.y - last.y;
+                        self.game.debug_orbit(dx * 0.5, -dy * 0.3);
+                        self.debug_drag_last = Some(pos);
+                    }
+                }
+                egui::Event::PointerGone => {
+                    self.debug_drag_last = None;
+                }
+                _ => {}
             }
         }
     }
@@ -379,6 +454,7 @@ impl eframe::App for Gui {
         let ctx = ui.ctx();
         let reduced_motion = self.settings_state.settings.reduced_motion;
         self.handle_keyboard(ctx);
+        self.handle_pointer(ctx);
         self.toolbar(ui);
         self.render_inventory_panel(ui);
         self.render_inspector_panel(ui);
