@@ -2,6 +2,7 @@
 
 use crate::render::animation::AnimFrame;
 use crate::render::camera::Camera;
+use crate::render::debug_camera::Projector;
 use crate::render::model::ObjectModel;
 use crate::render::primitive::{Primitive, PrimitiveKind, Transform};
 use crate::render::sprite::Sprite;
@@ -44,6 +45,18 @@ impl Rasteriser {
     /// degenerate input; returns placeholder/empty sprite for empty/degenerate models.
     /// If `anim_frame` is provided, applies primitive deltas for the current animation frame.
     pub fn render(&self, model: &ObjectModel, camera: &Camera, anim_frame: Option<&AnimFrame>) -> Sprite {
+        self.render_with_projector(model, camera, anim_frame)
+    }
+
+    /// Rasterise one model into a Sprite using any `Projector`. Same as `render()`
+    /// but accepts a trait object so the debug camera can be swapped in without
+    /// changing the rasteriser.
+    pub fn render_with_projector(
+        &self,
+        model: &ObjectModel,
+        projector: &dyn Projector,
+        anim_frame: Option<&AnimFrame>,
+    ) -> Sprite {
         // Determine primitives to render: base or animated
         let primitives_to_render: Vec<Primitive> = if let Some(frame) = anim_frame {
             model.primitives
@@ -92,7 +105,7 @@ impl Rasteriser {
         for primitive in &primitives_to_render {
             self.rasterise_primitive(
                 primitive,
-                camera,
+                projector,
                 RasterBuffers {
                     z_buffer: &mut z_buffer,
                     char_buffer: &mut char_buffer,
@@ -129,7 +142,7 @@ impl Rasteriser {
     fn rasterise_primitive(
         &self,
         primitive: &Primitive,
-        camera: &Camera,
+        projector: &dyn Projector,
         buffers: RasterBuffers<'_>,
     ) {
         // For each primitive kind, generate vertices and project to screen
@@ -138,7 +151,7 @@ impl Rasteriser {
         // Project all vertices
         let mut screen_verts = Vec::with_capacity(vertices.len());
         for (vx, vy, vz) in vertices {
-            let (sx, sy, sz) = camera.project(vx, vy, vz);
+            let (sx, sy, sz) = projector.project(vx, vy, vz);
             screen_verts.push((sx, sy, sz));
         }
 
