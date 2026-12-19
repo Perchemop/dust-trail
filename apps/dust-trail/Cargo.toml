@@ -26,7 +26,7 @@ tracing = "0.1"
 
 # GUI frontend (egui/eframe 0.37, matching the suite).
 [dependencies.eframe]
-version = "0.37"
+version = "0.38"
 optional = true
 
 [dependencies.egui]
